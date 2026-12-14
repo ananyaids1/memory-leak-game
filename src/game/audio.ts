@@ -5,8 +5,6 @@ export type MusicTrackName = 'Title' | 'Sector' | 'Airy' | 'Pulse' | 'Urgent' | 
 class CinematicAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private rainGain: GainNode | null = null;
-  private rainSource: AudioBufferSourceNode | null = null;
   private settings: GameSettings | null = null;
 
   private currentTrack: MusicTrackName | null = null;
@@ -43,50 +41,11 @@ class CinematicAudioEngine {
     this.updateSettings(settings);
   }
 
-  private startRainAmbience(): void {
-    if (!this.ctx || !this.masterGain || this.rainSource) return;
-    try {
-      const bufferSize = this.ctx.sampleRate * 2;
-      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      let lastOut = 0;
-      for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        data[i] = (lastOut + 0.04 * white) / 1.04;
-        lastOut = data[i];
-      }
-
-      const source = this.ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 900;
-      filter.Q.value = 0.6;
-
-      this.rainGain = this.ctx.createGain();
-      this.rainGain.gain.value = 0.08;
-
-      source.connect(filter);
-      filter.connect(this.rainGain);
-      this.rainGain.connect(this.ctx.destination);
-      source.start();
-      this.rainSource = source;
-    } catch {
-      // Ignore if AudioContext buffer fails
-    }
-  }
-
   public updateSettings(settings: GameSettings): void {
     this.settings = settings;
     if (this.masterGain && this.ctx) {
       const targetSfx = settings.muted || !settings.sfxEnabled ? 0 : settings.masterVolume * settings.sfxVolume;
       this.masterGain.gain.setTargetAtTime(targetSfx, this.ctx.currentTime, 0.05);
-    }
-    if (this.rainGain && this.ctx) {
-      const targetRain = settings.muted || !settings.ambientEnabled ? 0 : settings.masterVolume * 0.09;
-      this.rainGain.gain.setTargetAtTime(targetRain, this.ctx.currentTime, 0.1);
     }
     if (this.currentAudio) {
       this.currentAudio.volume =
