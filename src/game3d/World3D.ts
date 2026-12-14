@@ -75,6 +75,7 @@ export class World3D {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private stepTimer = 0;
+  private stamina = 100;
 
   private camTargetPos = new THREE.Vector3();
   private camLookAt = new THREE.Vector3();
@@ -202,8 +203,8 @@ export class World3D {
         uiManager.showFacilityHUD();
       },
       onInteract: () => this.handleInteract(),
-      onTouchMove: (x, y, sprint) => {
-        this.input.touchMove = { x, y, sprint };
+      onTouchMove: (x, y, sprint, crouch = false) => {
+        this.input.touchMove = { x, y, sprint, crouch };
       },
       onFastTravel: (x, z) => {
         this.playerPos.set(x, 0, z);
@@ -428,7 +429,7 @@ export class World3D {
   }
 
   private showTitle(): void {
-    uiManager.showTitleScreen();
+    uiManager.showBootIntro(() => uiManager.showTitleScreen());
   }
 
   private resolveCollision(nextPos: THREE.Vector3): void {
@@ -664,11 +665,24 @@ export class World3D {
       return;
     }
 
-    // Playing mode movement
+    // Playing mode movement + stamina + crouch
     const move = this.input.getMovementVector();
     const len = Math.hypot(move.x, move.z);
+    const canSprint = move.sprinting && this.stamina > 5;
+    if (canSprint && len > 0) {
+      this.stamina = Math.max(0, this.stamina - dt * 22);
+    } else {
+      this.stamina = Math.min(100, this.stamina + dt * 16);
+    }
+    uiManager.updateStamina(Math.round(this.stamina));
+
+    if (this.playerChar) {
+      const targetScaleY = move.crouching ? 0.78 : 1.0;
+      this.playerChar.root.scale.y += (targetScaleY - this.playerChar.root.scale.y) * Math.min(1, dt * 10);
+    }
+
     if (len > 0 && this.playerChar) {
-      const speed = move.sprinting ? 8.8 : 5.2;
+      const speed = move.crouching ? 3.2 : canSprint ? 8.8 : 5.2;
       const forward = new THREE.Vector3(-Math.sin(this.input.yaw), 0, -Math.cos(this.input.yaw));
       const right = new THREE.Vector3(Math.cos(this.input.yaw), 0, -Math.sin(this.input.yaw));
 
@@ -689,7 +703,7 @@ export class World3D {
 
       this.playerChar.root.position.copy(this.playerPos);
       this.playerChar.root.rotation.y = this.playerYaw;
-      this.switchAnimation(this.playerChar, move.sprinting ? 'Run' : 'Walk');
+      this.switchAnimation(this.playerChar, canSprint ? 'Run' : 'Walk');
 
       this.stepTimer += dt * 1000;
       if (this.stepTimer > (move.sprinting ? 230 : 340)) {

@@ -309,6 +309,15 @@ class CinematicAudioEngine {
     this.playTone(720, 0.045, 'sine', 0.08);
   }
 
+  public playStaticGlitch(): void {
+    this.playTone(110, 0.14, 'sawtooth', 0.08);
+    setTimeout(() => this.playTone(220, 0.08, 'square', 0.05), 60);
+  }
+
+  public playMysteryPianoNote(freq = 293.66): void {
+    this.playTone(freq, 0.65, 'triangle', 0.07);
+  }
+
   public playAutoHorn(): void {
     this.playTone(392, 0.09, 'sawtooth', 0.05);
     setTimeout(() => this.playTone(392, 0.12, 'sawtooth', 0.05), 130);

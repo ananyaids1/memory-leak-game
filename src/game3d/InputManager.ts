@@ -14,7 +14,8 @@ export class InputManager {
   public yaw = 0;
   public pitch = 0.42;
   public distance = 8.5;
-  public touchMove = { x: 0, y: 0, sprint: false };
+  public touchMove = { x: 0, y: 0, sprint: false, crouch: false };
+  private crouchToggled = false;
 
   private dragging = false;
   private lastMouseX = 0;
@@ -69,6 +70,10 @@ export class InputManager {
       this.actions.onInteract();
       return;
     }
+    if (e.code === 'KeyC' && !e.repeat) {
+      this.crouchToggled = !this.crouchToggled;
+      return;
+    }
 
     this.keysDown.add(e.code);
   };
@@ -109,9 +114,9 @@ export class InputManager {
     this.distance = Math.max(4.5, Math.min(15, this.distance + e.deltaY * 0.005));
   };
 
-  public getMovementVector(): { x: number; z: number; sprinting: boolean } {
+  public getMovementVector(): { x: number; z: number; sprinting: boolean; crouching: boolean } {
     if (this.isModalOpenFn()) {
-      return { x: 0, z: 0, sprinting: false };
+      return { x: 0, z: 0, sprinting: false, crouching: false };
     }
 
     let x = this.touchMove.x;
@@ -124,8 +129,9 @@ export class InputManager {
 
     const sprinting =
       this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight') || this.touchMove.sprint;
+    const crouching = this.crouchToggled || this.touchMove.crouch;
 
-    return { x, z, sprinting };
+    return { x, z, sprinting: sprinting && !crouching, crouching };
   }
 
   public dispose(): void {

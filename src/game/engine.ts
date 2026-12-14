@@ -220,8 +220,8 @@ export function getCurrentMission(state: GameState): MissionStatus {
   if (!state.witnesses.vikram.interviewed || !state.evidence.ev_cctv_log.collected) {
     return {
       number: 1,
-      title: 'MISSION 1: THE MISSING GIRL',
-      objective: 'Visit Kaveri Apartments (SW), speak with Vikram & scan the DVR Power Log.',
+      title: 'MISSION 1 — THE LAST SIGNAL',
+      objective: 'Investigate Kaveri Apartments (SW), interview Vikram & recover missing CCTV log.',
       progressLabel: `${Number(state.witnesses.vikram.interviewed) + Number(state.evidence.ev_cctv_log.collected)}/2`,
       targetX: -20,
       targetZ: 9
@@ -230,8 +230,8 @@ export function getCurrentMission(state: GameState): MissionStatus {
   if (!state.witnesses.kabir.interviewed) {
     return {
       number: 2,
-      title: 'MISSION 2: THE TEA STALL WITNESS',
-      objective: 'Head to Ganesh Tea Stall on 12th Main (NW) and interview Kabir.',
+      title: 'MISSION 2 — RAIN NEVER FORGETS',
+      objective: 'Visit Ganesh Tea Stall on 12th Main (NW) and speak with Kabir.',
       progressLabel: '0/1',
       targetX: -20,
       targetZ: -7
@@ -240,7 +240,7 @@ export function getCurrentMission(state: GameState): MissionStatus {
   if (!state.witnesses.aria.interviewed || !state.evidence.ev_sim_card.collected) {
     return {
       number: 3,
-      title: 'MISSION 3: MIDNIGHT METRO',
+      title: 'MISSION 3 — THE SILENT PLATFORM',
       objective: "Investigate Namma Metro Indiranagar (N), speak with Aria & recover Aanya's SIM.",
       progressLabel: `${Number(state.witnesses.aria.interviewed) + Number(state.evidence.ev_sim_card.collected)}/2`,
       targetX: 0,
@@ -250,8 +250,8 @@ export function getCurrentMission(state: GameState): MissionStatus {
   if (!state.evidence.ev_delivery_receipt.collected) {
     return {
       number: 4,
-      title: 'MISSION 4: THE DELIVERY RIDER',
-      objective: 'Recover Encrypted Parcel Receipt #409 in 12th Main Alley (NW).',
+      title: "MISSION 4 — THE RIDER'S MEMORY",
+      objective: 'Recover Encrypted Parcel Receipt #409 & dashcam clue in 12th Main Alley (NW).',
       progressLabel: '0/1',
       targetX: -18,
       targetZ: -7
@@ -270,7 +270,7 @@ export function getCurrentMission(state: GameState): MissionStatus {
       Number(state.evidence.ev_triage_band.collected);
     return {
       number: 5,
-      title: 'MISSION 5: THE HIDDEN OFFICE',
+      title: 'MISSION 5 — THE MEMORY CORPORATION',
       objective: "Investigate Veridian Systems (SE) & St. Martha's Trauma (NE) for Julian & Dr. Meera.",
       progressLabel: `${done}/4`,
       targetX: 17,
@@ -279,8 +279,8 @@ export function getCurrentMission(state: GameState): MissionStatus {
   }
   return {
     number: 6,
-    title: 'MISSION 6: THE LAST 11 MINUTES',
-    objective: 'Verify 3+ contradictions in Journal [Tab], then submit your verdict at the Case Table.',
+    title: 'MISSION 6 — THE ELEVENTH MINUTE',
+    objective: 'Verify 3+ contradictions in Journal [Tab], then reconstruct the truth at the Case Table.',
     progressLabel: `${Object.values(state.contradictions).filter((c) => c.discovered).length}/5`,
     targetX: 0,
     targetZ: 0.6

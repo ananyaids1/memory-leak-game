@@ -24,7 +24,7 @@ interface WorldCallbacks {
   onReturnTitle: () => void;
   onRestartChapter: () => void;
   onInteract: () => void;
-  onTouchMove: (x: number, y: number, sprint: boolean) => void;
+  onTouchMove: (x: number, y: number, sprint: boolean, crouch?: boolean) => void;
   onSetDialogueShot: (shot: 'ots_witness' | 'ots_investigator' | 'closeup_witness') => void;
   onFastTravel: (x: number, z: number) => void;
 }
@@ -106,6 +106,11 @@ class UIManager {
     if (w && w.textContent !== weatherStr) w.textContent = weatherStr;
   }
 
+  public updateStamina(pct: number): void {
+    const el = document.getElementById('stamina-fill');
+    if (el) el.style.width = `${pct}%`;
+  }
+
   public updatePerfStats(fps: number, frameMs: number): void {
     this.liveFps = fps;
     this.liveFrameMs = frameMs;
@@ -159,6 +164,55 @@ class UIManager {
     el.innerHTML = this.toastText ? `<div class="toast">${this.escape(this.toastText)}</div>` : '';
   }
 
+  public showBootIntro(onDone: () => void): void {
+    if (!this.root) return;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      audioEngine.stopVoice();
+      onDone();
+    };
+
+    this.root.innerHTML = `
+      <div class="modal-backdrop ui-interactive" style="background: #050608;">
+        <div class="modal-panel" style="max-width: 680px; padding: 34px; text-align: center; border-color: rgba(245,158,11,0.5);">
+          <div id="boot-tag" class="badge badge-amber" style="margin-bottom: 12px;">CCTV FEED // CAM-04</div>
+          <h2 id="boot-title" style="margin: 8px 0; font-size: 24px; letter-spacing: 0.16em; color: #f59e0b;">
+            MEMORY FRAGMENT DETECTED...
+          </h2>
+          <div style="font-family: var(--font-mono); font-size: 13px; color: #94a3b8; margin-bottom: 18px;">
+            BENGALURU — 2042 • 23:31 – 23:42 IST
+          </div>
+          <p id="boot-sub" style="font-size: 17px; color: #f8fafc; line-height: 1.6; min-height: 52px; margin: 0 0 24px;">
+            "Eleven minutes disappeared. But someone remembers what happened."
+          </p>
+          <div style="display: flex; gap: 12px; justify-content: center;">
+            <button id="btn-boot-play" class="btn btn-primary" type="button">Play Signal & Enter</button>
+            <button id="btn-boot-skip" class="btn" type="button">Skip Intro</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-boot-play')?.addEventListener('click', () => {
+      audioEngine.init(this.settings);
+      audioEngine.playStaticGlitch();
+      audioEngine.playMysteryPianoNote(293.66);
+      audioEngine.playVoice(
+        'intro_00',
+        'Eleven minutes disappeared. But someone remembers what happened.',
+        'witness',
+        () => finish()
+      );
+    });
+    document.getElementById('btn-boot-skip')?.addEventListener('click', () => {
+      audioEngine.init(this.settings);
+      audioEngine.playUiClick();
+      finish();
+    });
+  }
+
   public showTitleScreen(): void {
     if (!this.root) return;
     this.modal = 'none';
@@ -168,27 +222,27 @@ class UIManager {
     this.root.innerHTML = `
       <div class="title-screen-wrap ui-interactive">
         <div>
-          <span class="badge badge-cyan">BENGALURU, INDIA // 2042 • 3D DETECTIVE THRILLER</span>
+          <span class="badge badge-amber">BENGALURU, INDIA // 2042</span>
         </div>
         <h1 class="title-logo">MEMORY LEAK</h1>
-        <div class="title-sub">THE LAST 11 MINUTES</div>
+        <div class="title-sub">THE FRACTURED MIND</div>
         <p class="title-tagline">
-          Aanya Rao vanished on a rainy night in Indiranagar. Eleven minutes of CCTV footage are missing. Reconstruct the night through voiced 3D interviews and physical evidence.
+          <em>"Some memories are manufactured. Some truths are buried."</em><br/>
+          Reconstruct the missing eleven minutes in a sunlit & dynamic Bengaluru open-world investigation.
         </p>
         <div class="title-menu-list">
           ${
             hasSave
-              ? `<button id="btn-continue" class="menu-item-btn primary">Continue Investigation</button>`
+              ? `<button id="btn-continue" class="menu-item-btn primary">Continue</button>`
               : ''
           }
-          <button id="btn-new-game" class="menu-item-btn ${hasSave ? '' : 'primary'}">
-            ${hasSave ? 'Start New Investigation' : 'Start Investigation'}
-          </button>
+          <button id="btn-new-game" class="menu-item-btn ${hasSave ? '' : 'primary'}">New Investigation</button>
           <button id="btn-title-controls" class="menu-item-btn">Controls & Guide</button>
-          <button id="btn-title-settings" class="menu-item-btn">Settings & Audio</button>
+          <button id="btn-title-settings" class="menu-item-btn">Settings</button>
+          <button id="btn-title-credits" class="menu-item-btn">Credits</button>
         </div>
-        <div style="margin-top: 26px; font-size: 11px; color: #94a3b8; font-family: var(--font-mono);">
-          WASD / Arrows: Move • Mouse Drag: Orbit Camera • Scroll: Zoom • Shift: Run • E: Interact • Tab: Journal • Esc: Pause
+        <div style="margin-top: 24px; font-size: 11px; color: #cbd5e1; font-family: var(--font-mono);">
+          WASD: Move • Shift: Sprint • C: Crouch • E: Interact • M: Map • Tab: Journal • Esc: Pause
         </div>
       </div>
     `;
@@ -222,10 +276,48 @@ class UIManager {
       audioEngine.playUiClick();
       this.showTitleSubModal('settings');
     });
+
+    document.getElementById('btn-title-credits')?.addEventListener('click', () => {
+      audioEngine.init(this.settings);
+      audioEngine.playUiClick();
+      this.showTitleSubModal('credits');
+    });
   }
 
-  private showTitleSubModal(kind: 'controls' | 'settings'): void {
+  private showTitleSubModal(kind: 'controls' | 'settings' | 'credits'): void {
     if (!this.root) return;
+    if (kind === 'credits') {
+      this.root.innerHTML = `
+        <div class="modal-backdrop ui-interactive">
+          <div class="modal-panel" style="max-width: 620px;">
+            <div class="modal-header">
+              <h2 class="modal-title">Credits & Attributions</h2>
+              <button id="btn-back-title" class="btn" type="button">Back</button>
+            </div>
+            <div class="modal-body">
+              <div class="card" style="margin-bottom: 10px;">
+                <div class="card-title">MEMORY LEAK: THE FRACTURED MIND (Bengaluru 2042)</div>
+                <p class="card-sub">3D Open-World Psychological Mystery built with Three.js, TypeScript, Vite & Electron.</p>
+              </div>
+              <div class="card">
+                <div class="card-title">Open-Source & CC0 Assets</div>
+                <p class="card-sub">
+                  • Three.js (MIT License)<br/>
+                  • Soldier.glb & Xbot.glb (Adobe Mixamo via Three.js Examples)<br/>
+                  • Dark Sci-Fi Audio Pack by srg774 (CC0 1.0 Public Domain)<br/>
+                  • English & Indian-English Neural Voices generated locally via edge-tts
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('btn-back-title')?.addEventListener('click', () => {
+        audioEngine.playUiClick();
+        this.showTitleScreen();
+      });
+      return;
+    }
     if (kind === 'controls') {
       this.root.innerHTML = `
         <div class="modal-backdrop ui-interactive">
@@ -529,10 +621,11 @@ class UIManager {
 
     const hudHtml = `
       <div class="hud-top">
-        <div class="hud-card ui-interactive" style="max-width: 580px;">
+        <div class="hud-card ui-interactive" style="max-width: 590px;">
           <div>
-            <div class="hud-title">${this.escape(mission.title)} <span style="color:var(--amber)">[${mission.progressLabel}]</span></div>
-            <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">${this.escape(mission.objective)}</div>
+            <div class="hud-title" style="color:var(--amber);">INVESTIGATOR INV-04 • ${this.escape(mission.title)} [${mission.progressLabel}]</div>
+            <div style="font-size: 11px; color: #e2e8f0; margin-top: 2px;">${this.escape(mission.objective)}</div>
+            <div class="stamina-bar-wrap"><div id="stamina-fill" class="stamina-bar-fill" style="width:100%"></div></div>
           </div>
           <span class="hud-stat">Evidence: <span>${summary.evidenceCollected}/${summary.evidenceTotal}</span></span>
           <span class="hud-stat">Witnesses: <span>${summary.witnessesInterviewed}/${summary.witnessesTotal}</span></span>
@@ -556,13 +649,13 @@ class UIManager {
       <div id="interact-prompt-slot"></div>
       <div class="minimap-wrap">
         <div class="minimap-ring">
-          <canvas id="minimap-canvas" width="152" height="152"></canvas>
+          <canvas id="minimap-canvas" width="136" height="136"></canvas>
         </div>
         <div class="minimap-label">INDIRANAGAR 12TH MAIN</div>
       </div>
       <div class="hud-equip">
         <strong>Forensic Scanner v4.2</strong>
-        <span>WASD Move • Mouse Orbit • E Interact • M Map</span>
+        <span>WASD Move • Shift Run • C Crouch • E Interact • M Map</span>
       </div>
       ${this.renderTouchControlsHtml()}
     `;
@@ -628,6 +721,7 @@ class UIManager {
           <div id="joystick-knob" class="joystick-knob"></div>
         </div>
         <div class="touch-action-group">
+          <button id="touch-crouch" class="touch-action-btn" type="button">CROUCH</button>
           <button id="touch-sprint" class="touch-action-btn" type="button">RUN</button>
           <button id="touch-interact" class="touch-action-btn" type="button">INTERACT</button>
         </div>
@@ -1105,7 +1199,9 @@ class UIManager {
     const joyBase = document.getElementById('joystick-base');
     const joyKnob = document.getElementById('joystick-knob');
     const sprintBtn = document.getElementById('touch-sprint');
+    const crouchBtn = document.getElementById('touch-crouch');
     let touchSprint = false;
+    let touchCrouch = false;
     let joyPointerId: number | null = null;
     let joyVec = { x: 0, y: 0 };
 
@@ -1124,14 +1220,14 @@ class UIManager {
       }
       joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
       joyVec = { x: dx / maxR, y: dy / maxR };
-      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint);
+      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint, touchCrouch);
     };
 
     const resetJoystick = () => {
       joyPointerId = null;
       joyVec = { x: 0, y: 0 };
       if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
-      this.worldCallbacks?.onTouchMove(0, 0, touchSprint);
+      this.worldCallbacks?.onTouchMove(0, 0, touchSprint, touchCrouch);
     };
 
     joyBase?.addEventListener('pointerdown', (e) => {
@@ -1152,11 +1248,21 @@ class UIManager {
     });
     joyBase?.addEventListener('pointercancel', () => resetJoystick());
 
+    crouchBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      touchCrouch = !touchCrouch;
+      if (touchCrouch) touchSprint = false;
+      crouchBtn.classList.toggle('active', touchCrouch);
+      sprintBtn?.classList.toggle('active', touchSprint);
+      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint, touchCrouch);
+    });
     sprintBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       touchSprint = !touchSprint;
+      if (touchSprint) touchCrouch = false;
       sprintBtn.classList.toggle('active', touchSprint);
-      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint);
+      crouchBtn?.classList.toggle('active', touchCrouch);
+      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint, touchCrouch);
     });
     document.getElementById('touch-interact')?.addEventListener('click', (e) => {
       e.stopPropagation();
