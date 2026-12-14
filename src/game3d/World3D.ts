@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { audioEngine } from '../game/audio.ts';
 import { collectEvidence, saveGameState } from '../game/engine.ts';
 import type { WitnessId } from '../game/types.ts';
@@ -70,6 +74,7 @@ export class World3D {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
   private input: InputManager;
 
   private colliders: BoxCollider[] = [];
@@ -133,9 +138,23 @@ export class World3D {
     );
     this.renderer.shadowMap.enabled = highQuality;
     this.renderer.shadowMap.type = preset === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.2;
     container.appendChild(this.renderer.domElement);
+
+    if (highQuality) {
+      const composer = new EffectComposer(this.renderer);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(container.clientWidth, Math.max(1, container.clientHeight)),
+        preset === 'high' ? 0.34 : 0.22,
+        0.55,
+        0.78
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+    }
 
     this.scene.add(this.gameplayGroup);
     this.scene.add(this.introGroup);
@@ -145,12 +164,12 @@ export class World3D {
     this.colliders = built.colliders;
     this.animRefs = built.animRefs;
 
-    // Subtle PMREM environment reflection for sunlit asphalt, glass, and vehicles
+    // Winter-night PMREM environment reflection for wet/icy asphalt, metallic cars, and glass
     if (highQuality) {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0xbae6fd);
-      envScene.add(new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.6));
+      envScene.background = new THREE.Color(0x0f1e38);
+      envScene.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 1.4));
       this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
       pmrem.dispose();
     }
@@ -254,8 +273,8 @@ export class World3D {
 
     await Promise.all([
       this.preloadModel('./models/readyplayer.me.glb'),
-      this.preloadModel('./models/Soldier.glb'),
-      this.preloadModel('./models/Xbot.glb')
+      this.preloadModel('./models/Michelle.glb'),
+      this.preloadModel('./models/Soldier.glb')
     ]);
 
     uiManager.setLoadTimeMs(Math.round((performance.now() - t0) * 10) / 10);
@@ -319,8 +338,42 @@ export class World3D {
     this.introWarrior.root.rotation.y = 0.35;
     this.introGroup.add(this.introWarrior.root);
 
-    // Floating golden & crimson embers
-    const count = 260;
+    // Investigation Desk & CCTV Monitors (featured in Intro Slide 2 // The Discovery)
+    const desk = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.85, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x261c16, roughness: 0.75 })
+    );
+    desk.position.set(-5.0, 0.425, -1.8);
+    this.introGroup.add(desk);
+    for (let m = -1; m <= 1; m++) {
+      const mon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.44, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x0ea5e9, emissiveIntensity: 0.85 })
+      );
+      mon.position.set(-5.0 + m * 0.78, 1.12, -2.0);
+      mon.rotation.y = -m * 0.18;
+      this.introGroup.add(mon);
+    }
+    const deskGlow = new THREE.PointLight(0x38bdf8, 12, 9, 1.5);
+    deskGlow.position.set(-5.0, 1.5, -1.4);
+    this.introGroup.add(deskGlow);
+
+    // Fractured Memory Shards (featured in Intro Slide 4 // The Fracture)
+    for (let f = 0; f < 6; f++) {
+      const shard = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.32, 0),
+        new THREE.MeshStandardMaterial({
+          color: f % 2 === 0 ? 0x22d3ee : 0xf43f5e,
+          emissive: f % 2 === 0 ? 0x0891b2 : 0xbe123c,
+          emissiveIntensity: 1.5
+        })
+      );
+      shard.position.set(4.8 + (f % 3) * 0.9, 1.2 + (f % 2) * 1.1, -2.5 - Math.floor(f / 3) * 1.4);
+      this.introGroup.add(shard);
+    }
+
+    // Floating snowfall & golden embers in intro
+    const count = 340;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 22;
@@ -331,23 +384,29 @@ export class World3D {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.introEmbers = new THREE.Points(
       geo,
-      new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.09, transparent: true, opacity: 0.72 })
+      new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.085, transparent: true, opacity: 0.78 })
     );
     this.introGroup.add(this.introEmbers);
   }
 
   private spawnPedestrians(): void {
-    const configs = [
-      { url: './models/Xbot.glb', tint: 0x38bdf8, x: -16, z: -8.3, dir: 1, walk: 'walk' },
-      { url: './models/Soldier.glb', tint: 0xfbbf24, x: -4, z: -8.3, dir: -1, walk: 'Walk' },
-      { url: './models/Xbot.glb', tint: 0xa78bfa, x: 8, z: -8.3, dir: 1, walk: 'walk' },
-      { url: './models/Soldier.glb', tint: 0x10b981, x: 18, z: -8.3, dir: -1, walk: 'Walk' }
+    const configs: Array<{
+      url: string;
+      tint: number;
+      isFemale: boolean;
+      x: number;
+      z: number;
+      dir: number;
+    }> = [
+      { url: './models/readyplayer.me.glb', tint: 0x1e3a8a, isFemale: false, x: -16, z: -8.3, dir: 1 },
+      { url: './models/Michelle.glb', tint: 0x0f766e, isFemale: true, x: -4, z: -8.3, dir: -1 },
+      { url: './models/readyplayer.me.glb', tint: 0x7c2d12, isFemale: false, x: 8, z: -8.3, dir: 1 },
+      { url: './models/Michelle.glb', tint: 0x4c1d95, isFemale: true, x: 18, z: -8.3, dir: -1 }
     ];
     for (const c of configs) {
-      const char = this.createCharacterInstance(c.url, c.tint, 0.96, c.walk);
+      const char = this.createHumanCharacterInstance(c.url, c.tint, 0.98, c.isFemale);
       char.root.position.set(c.x, 0, c.z);
       char.root.rotation.y = c.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-      this.scene.add(char.root);
       this.gameplayGroup.add(char.root);
       this.pedestrians.push({ char, dir: c.dir, minX: -24, maxX: 24, speed: 1.45 });
     }
@@ -428,31 +487,56 @@ export class World3D {
   }
 
   private createHumanDetectiveInstance(scale = 1.0): LoadedCharacter {
-    const rpmGltf = this.gltfCache.get('./models/readyplayer.me.glb');
-    if (rpmGltf) {
+    return this.createHumanCharacterInstance('./models/readyplayer.me.glb', 0x18181b, scale, false);
+  }
+
+  private createHumanCharacterInstance(
+    modelUrl: string,
+    outfitHex: number,
+    scale = 1.0,
+    isFemale = false
+  ): LoadedCharacter {
+    const gltf = this.gltfCache.get(modelUrl) ?? this.gltfCache.get('./models/readyplayer.me.glb');
+    if (gltf) {
       const root = new THREE.Group();
-      const cloned = SkeletonUtils.clone(rpmGltf.scene) as THREE.Group;
-      cloned.scale.setScalar(scale);
+      const cloned = SkeletonUtils.clone(gltf.scene) as THREE.Group;
+
+      // Normalize character height to ~1.76m * scale so Michelle.glb & readyplayer.me.glb match cleanly
+      const box = new THREE.Box3().setFromObject(cloned);
+      const rawH = Math.max(0.1, box.max.y - box.min.y);
+      const normScale = (1.76 / rawH) * scale;
+      cloned.scale.setScalar(normScale);
+      cloned.updateMatrixWorld(true);
+      const alignedBox = new THREE.Box3().setFromObject(cloned);
+      cloned.position.y -= alignedBox.min.y;
 
       const boneMap: Record<string, THREE.Bone> = {};
       cloned.traverse((obj) => {
         if ((obj as THREE.Bone).isBone) {
-          boneMap[obj.name] = obj as THREE.Bone;
+          const cleanName = obj.name.replace(/^mixamorig:/, '');
+          boneMap[cleanName] = obj as THREE.Bone;
         }
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           mesh.castShadow = true;
           mesh.receiveShadow = true;
-          // Style outfit into dark leather detective jacket & dark denim while preserving face/skin/hair
-          if (mesh.material && /outfit|top|shirt|jacket|bottom|pants/i.test(mesh.name)) {
+          if (mesh.material && !/head|face|eye|teeth|skin|hair|lashes/i.test(mesh.name)) {
             const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-            mat.color.lerp(new THREE.Color(0x18181b), 0.72);
+            mat.color.lerp(new THREE.Color(outfitHex), isFemale ? 0.55 : 0.72);
             mat.roughness = 0.65;
             mesh.material = mat;
           }
         }
       });
       root.add(cloned);
+
+      // If female (Michelle.glb T-pose rest), fold arms naturally down beside hips in rest quaternions
+      if (isFemale) {
+        const downL = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0, 1.18, 'XYZ'));
+        const downR = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0, -1.18, 'XYZ'));
+        if (boneMap.LeftArm) boneMap.LeftArm.quaternion.multiply(downL);
+        if (boneMap.RightArm) boneMap.RightArm.quaternion.multiply(downR);
+      }
 
       const trackedNames = [
         'Hips',
@@ -488,14 +572,14 @@ export class World3D {
         rightLeg: boneMap.RightLeg,
         rest,
         restHipsY: boneMap.Hips ? boneMap.Hips.position.y : 1.0,
-        phase: 0,
+        phase: Math.random() * Math.PI * 2,
         locoSpeed: 0
       };
 
       const mixer = new THREE.AnimationMixer(cloned);
       return { root, mixer, actions: {}, currentAction: 'Idle', rig };
     }
-    return this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, scale, 'Idle');
+    return this.createCharacterInstance('./models/Soldier.glb', outfitHex, scale, 'Idle');
   }
 
   private applyBoneOffset(
@@ -622,17 +706,17 @@ export class World3D {
     for (const e of this.evidenceNodes.values()) this.gameplayGroup.remove(e.mesh);
     this.evidenceNodes.clear();
 
-    const modelMap: Record<WitnessId, { url: string; tint: number; scale: number; idle: string }> = {
-      aria: { url: './models/Xbot.glb', tint: 0xa78bfa, scale: 0.98, idle: 'idle' },
-      vikram: { url: './models/Soldier.glb', tint: 0x10b981, scale: 1.04, idle: 'Idle' },
-      meera: { url: './models/Xbot.glb', tint: 0xe2e8f0, scale: 1.0, idle: 'idle' },
-      kabir: { url: './models/Soldier.glb', tint: 0xf59e0b, scale: 0.98, idle: 'Idle' },
-      julian: { url: './models/Soldier.glb', tint: 0x334155, scale: 1.02, idle: 'Idle' }
+    const modelMap: Record<WitnessId, { url: string; tint: number; scale: number; isFemale: boolean }> = {
+      aria: { url: './models/Michelle.glb', tint: 0x6d28d9, scale: 0.96, isFemale: true },
+      vikram: { url: './models/readyplayer.me.glb', tint: 0x065f46, scale: 1.03, isFemale: false },
+      meera: { url: './models/Michelle.glb', tint: 0xf1f5f9, scale: 0.97, isFemale: true },
+      kabir: { url: './models/readyplayer.me.glb', tint: 0xd97706, scale: 0.98, isFemale: false },
+      julian: { url: './models/readyplayer.me.glb', tint: 0x1e293b, scale: 1.02, isFemale: false }
     };
 
     for (const w of Object.values(state.witnesses)) {
       const cfg = modelMap[w.id];
-      const char = this.createCharacterInstance(cfg.url, cfg.tint, cfg.scale, cfg.idle);
+      const char = this.createHumanCharacterInstance(cfg.url, cfg.tint, cfg.scale, cfg.isFemale);
       const pos = map2DTo3D(w.x, w.y);
       char.root.position.copy(pos);
 
@@ -820,6 +904,7 @@ export class World3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
   };
 
   private animate = (): void => {
@@ -890,9 +975,14 @@ export class World3D {
         if (car.dir > 0 && car.mesh.position.z > car.max) car.mesh.position.z = car.min;
         if (car.dir < 0 && car.mesh.position.z < car.min) car.mesh.position.z = car.max;
       }
+      // Spin vehicle wheels proportionally to driving speed & subtle suspension bounce
+      const spin = (car.speed * dt) / Math.max(0.15, car.wheelRadius);
+      for (const wh of car.wheels) {
+        wh.rotation.z -= spin;
+      }
     }
 
-    // Distance-based LOD animation update for rigged GLB pedestrians
+    // Distance-based LOD animation update for rigged human pedestrians
     for (const ped of this.pedestrians) {
       ped.char.root.position.x += ped.speed * ped.dir * dt;
       if (ped.dir > 0 && ped.char.root.position.x > ped.maxX) {
@@ -903,7 +993,7 @@ export class World3D {
         ped.char.root.rotation.y = Math.PI / 2;
       }
       if (this.playerPos.distanceTo(ped.char.root.position) < 38) {
-        ped.char.mixer.update(dt);
+        this.updateDetectiveLocomotion(ped.char, dt, ped.speed * 2.2, false, false, true);
       }
     }
 
@@ -915,11 +1005,13 @@ export class World3D {
       this.reticleMesh.rotation.z += dt * 1.5;
     }
 
-    // Update character mixers
+    // Update character mixers & witness idle breathing
     if (this.playerChar) this.playerChar.mixer.update(dt);
     for (const w of this.witnesses.values()) {
-      w.char.mixer.update(dt);
       const d = this.playerPos.distanceTo(w.pos);
+      if (d < 36) {
+        this.updateDetectiveLocomotion(w.char, dt, 0, false, false, true);
+      }
       if (d < 4.5) {
         const angle = Math.atan2(this.playerPos.x - w.pos.x, this.playerPos.z - w.pos.z);
         w.char.root.rotation.y = angle;
@@ -948,31 +1040,35 @@ export class World3D {
 
       const stage = this.introStageIndex;
       if (stage === 0) {
-        // Scene 1: Front close-up reveal of detective's face & eyes
+        // Slide 1 // The Mystery: Front close-up reveal & falling snow
         this.camTargetPos.set(0.15, 1.98, 2.5);
         this.camLookAt.set(0.35, 1.88, 0);
       } else if (stage === 1) {
-        // Scene 2: Stylish 3/4 orbit around the detective
+        // Slide 2 // The Discovery: Investigation desk with glowing CCTV monitors
+        this.camTargetPos.set(-3.2 + Math.sin(elapsed * 0.35) * 0.4, 2.05, 0.8);
+        this.camLookAt.set(-5.0, 1.05, -1.9);
+      } else if (stage === 2) {
+        // Slide 3 // The Investigation: 3/4 orbit around the detective
         const ang = 0.35 + Math.sin(elapsed * 0.45) * 0.45;
         this.camTargetPos.set(Math.sin(ang) * 3.0, 1.85, Math.cos(ang) * 3.0);
         this.camLookAt.set(0.2, 1.65, 0);
-      } else if (stage === 2) {
-        // Scene 3: Lateral sweep across ruined pillars & detective
-        this.camTargetPos.set(-3.2 + Math.sin(elapsed * 0.35) * 2.8, 2.4, 5.4);
-        this.camLookAt.set(0.2, 1.5, 0);
       } else if (stage === 3) {
-        // Scene 4: Dramatic low-angle hero framing
-        this.camTargetPos.set(-1.1, 1.15, 3.3);
-        this.camLookAt.set(0.3, 1.75, 0);
+        // Slide 4 // The Fracture: Fractured crimson/cyan shards & silhouette
+        this.camTargetPos.set(2.4 + Math.sin(elapsed * 0.4) * 0.5, 1.85, 2.2);
+        this.camLookAt.set(5.2, 1.6, -2.8);
       } else {
-        // Scene 5+ & Main Menu: Detective face & upper body framed cleanly on the right
+        // Slide 5 // The Beginning & Main Menu: Heroic detective reveal
         this.camTargetPos.set(-0.95, 1.82, 3.4);
         this.camLookAt.set(-0.25, 1.62, 0);
       }
 
       this.camera.position.lerp(this.camTargetPos, Math.min(1, dt * 3.5));
       this.camera.lookAt(this.camLookAt);
-      this.renderer.render(this.scene, this.camera);
+      if (this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
       return;
     }
 
@@ -1035,7 +1131,7 @@ export class World3D {
       this.stepTimer += dt * 1000;
       if (this.stepTimer > (move.sprinting ? 230 : 340)) {
         this.stepTimer = 0;
-        audioEngine.playTone(130, 0.03, 'triangle', 0.03);
+        audioEngine.playSnowFootstep();
       }
 
       const state = uiManager.getState();
@@ -1097,6 +1193,10 @@ export class World3D {
       uiManager.updateMinimap(this.playerPos.x, this.playerPos.z, this.playerYaw);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 }

@@ -420,6 +420,31 @@ class CinematicAudioEngine {
     osc.stop(now + duration);
   }
 
+  public playSnowFootstep(): void {
+    if (!this.settings || this.settings.muted || !this.settings.sfxEnabled || !this.ctx || !this.masterGain) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+    const now = this.ctx.currentTime;
+    const bufSize = Math.floor(this.ctx.sampleRate * 0.08);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1100 + Math.random() * 350, now);
+    filter.Q.value = 1.6;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+  }
+
   public playPickup(): void {
     this.playTone(587.33, 0.09, 'triangle', 0.16);
     setTimeout(() => this.playTone(880, 0.14, 'sine', 0.15), 75);
