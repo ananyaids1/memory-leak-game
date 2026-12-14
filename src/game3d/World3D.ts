@@ -294,10 +294,19 @@ export class World3D {
     crimsonBack.position.set(-3.5, 2.6, -4.5);
     this.introGroup.add(crimsonBack);
 
-    // Realistic Human Detective / Warrior silhouette on the dais
-    this.introWarrior = this.createHumanDetectiveInstance(1.12);
-    this.introWarrior.root.position.set(0, 0.35, 0);
-    this.introWarrior.root.rotation.y = Math.PI;
+    // Realistic Human Detective / Warrior facing camera in stylish 3/4 detective pose
+    this.introWarrior = this.createHumanDetectiveInstance(1.18);
+    this.introWarrior.root.position.set(0.35, 0.35, 0);
+    this.introWarrior.root.rotation.y = 0.32;
+    // Stylish crossed/coat-pocket detective arm & slight head tilt
+    const rArm = this.introWarrior.root.getObjectByName('RightArm');
+    const rFore = this.introWarrior.root.getObjectByName('RightForeArm');
+    const lArm = this.introWarrior.root.getObjectByName('LeftArm');
+    const head = this.introWarrior.root.getObjectByName('Head');
+    if (rArm) rArm.rotation.x = -0.35;
+    if (rFore) rFore.rotation.x = -0.85;
+    if (lArm) lArm.rotation.z = 0.14;
+    if (head) head.rotation.y = -0.18;
     this.introGroup.add(this.introWarrior.root);
 
     // Floating golden & crimson embers
@@ -837,26 +846,26 @@ export class World3D {
 
       const stage = this.introStageIndex;
       if (stage === 0) {
-        // Scene 1: The Mystery (pull back through ruined pillars)
-        this.camTargetPos.set(Math.sin(elapsed * 0.25) * 1.5, 2.8, 9.5 - (elapsed % 6) * 0.3);
-        this.camLookAt.set(0, 1.6, 0);
+        // Scene 1: Front close-up reveal of detective's face & eyes
+        this.camTargetPos.set(0.15, 1.98, 2.5);
+        this.camLookAt.set(0.35, 1.88, 0);
       } else if (stage === 1) {
-        // Scene 2: The Warrior (dramatic orbit close-up)
-        const ang = elapsed * 0.55;
-        this.camTargetPos.set(Math.sin(ang) * 3.1, 1.9, Math.cos(ang) * 3.1);
-        this.camLookAt.set(0, 1.55, 0);
+        // Scene 2: Stylish 3/4 orbit around the detective
+        const ang = 0.35 + Math.sin(elapsed * 0.45) * 0.45;
+        this.camTargetPos.set(Math.sin(ang) * 3.0, 1.85, Math.cos(ang) * 3.0);
+        this.camLookAt.set(0.2, 1.65, 0);
       } else if (stage === 2) {
-        // Scene 3: The World (lateral sweep)
-        this.camTargetPos.set(-4.5 + Math.sin(elapsed * 0.4) * 3.5, 3.2, 6.5);
-        this.camLookAt.set(0, 1.4, -2);
+        // Scene 3: Lateral sweep across ruined pillars & detective
+        this.camTargetPos.set(-3.2 + Math.sin(elapsed * 0.35) * 2.8, 2.4, 5.4);
+        this.camLookAt.set(0.2, 1.5, 0);
       } else if (stage === 3) {
-        // Scene 4: The Story (low-angle hero shot)
-        this.camTargetPos.set(1.8, 1.1, 3.6);
-        this.camLookAt.set(0, 1.75, 0);
+        // Scene 4: Dramatic low-angle hero framing
+        this.camTargetPos.set(-1.1, 1.15, 3.3);
+        this.camLookAt.set(0.3, 1.75, 0);
       } else {
-        // Scene 5 & Main Menu: Warrior framed cleanly on the right
-        this.camTargetPos.set(-2.2, 1.85, 4.8);
-        this.camLookAt.set(-0.9, 1.45, 0);
+        // Scene 5+ & Main Menu: Detective face & upper body framed cleanly on the right
+        this.camTargetPos.set(-0.95, 1.82, 3.4);
+        this.camLookAt.set(-0.25, 1.62, 0);
       }
 
       this.camera.position.lerp(this.camTargetPos, Math.min(1, dt * 3.5));
@@ -909,8 +918,8 @@ export class World3D {
       this.playerPos.addScaledVector(dir, speed * dt);
       this.resolveCollision(this.playerPos);
 
-      // Smoothly rotate character toward movement direction (Soldier.glb faces -Z by default, so +Math.PI)
-      const targetYaw = Math.atan2(dir.x, dir.z) + Math.PI;
+      // Smoothly rotate ReadyPlayerMe character (+Z forward) toward movement direction
+      const targetYaw = Math.atan2(dir.x, dir.z);
       let diff = targetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
