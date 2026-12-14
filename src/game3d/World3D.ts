@@ -1,0 +1,725 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { audioEngine } from '../game/audio.ts';
+import { collectEvidence, saveGameState } from '../game/engine.ts';
+import type { WitnessId } from '../game/types.ts';
+import { uiManager } from '../ui/UIManager.ts';
+import { buildFacilityEnvironment, type AnimatedFacilityRefs, type BoxCollider } from './FacilityBuilder.ts';
+import { InputManager } from './InputManager.ts';
+
+interface LoadedCharacter {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  actions: Record<string, THREE.AnimationAction>;
+  currentAction: string;
+}
+
+interface Witness3D {
+  id: WitnessId;
+  char: LoadedCharacter;
+  pos: THREE.Vector3;
+  labelSprite: THREE.Sprite;
+}
+
+interface Evidence3D {
+  id: string;
+  mesh: THREE.Group;
+  pos: THREE.Vector3;
+}
+
+interface InteractTarget {
+  kind: 'witness' | 'evidence' | 'console';
+  id: string;
+  label: string;
+  pos: THREE.Vector3;
+}
+
+export function map2DTo3D(x2d: number, y2d: number): THREE.Vector3 {
+  return new THREE.Vector3((x2d - 960) / 30, 0, (y2d - 560) / 30);
+}
+
+export function map3DTo2D(pos: THREE.Vector3): { x: number; y: number } {
+  return {
+    x: Math.round(pos.x * 30 + 960),
+    y: Math.round(pos.z * 30 + 560)
+  };
+}
+
+export class World3D {
+  private container: HTMLElement;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+  private input: InputManager;
+
+  private colliders: BoxCollider[] = [];
+  private animRefs!: AnimatedFacilityRefs;
+
+  private playerChar: LoadedCharacter | null = null;
+  private playerPos = new THREE.Vector3(0, 0, 4.2);
+  private playerYaw = Math.PI;
+  private playerLight: THREE.PointLight;
+
+  private witnesses = new Map<WitnessId, Witness3D>();
+  private pedestrians: Array<{ char: LoadedCharacter; dir: number; minX: number; maxX: number; speed: number }> = [];
+  private evidenceNodes = new Map<string, Evidence3D>();
+  private reticleMesh: THREE.Mesh;
+
+  private mode: 'title' | 'playing' = 'title';
+  private focusWitnessId: WitnessId | null = null;
+  private focusCameraShot: 'ots_witness' | 'ots_investigator' | 'closeup_witness' = 'ots_witness';
+  private nearestTarget: InteractTarget | null = null;
+
+  private clock = new THREE.Clock();
+  private fpsAccum = 0;
+  private fpsFrames = 0;
+  private stepTimer = 0;
+
+  private camTargetPos = new THREE.Vector3();
+  private camLookAt = new THREE.Vector3();
+
+  private gltfCache = new Map<string, GLTF>();
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x050712);
+    this.scene.fog = new THREE.FogExp2(0x050712, 0.024);
+
+    this.camera = new THREE.PerspectiveCamera(
+      55,
+      container.clientWidth / Math.max(1, container.clientHeight),
+      0.1,
+      120
+    );
+
+    const settings = uiManager.getSettings();
+    const preset = settings.graphicsPreset ?? (settings.highQuality ? 'high' : 'medium');
+    const highQuality = preset !== 'low';
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: highQuality, powerPreference: 'high-performance' });
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, preset === 'high' ? 2 : preset === 'medium' ? 1.5 : 1)
+    );
+    this.renderer.shadowMap.enabled = highQuality;
+    this.renderer.shadowMap.type = preset === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.18;
+    container.appendChild(this.renderer.domElement);
+
+    const built = buildFacilityEnvironment(this.scene, preset);
+    this.colliders = built.colliders;
+    this.animRefs = built.animRefs;
+
+    // Subtle PMREM environment reflection for wet asphalt puddles, glass, and vehicles
+    if (highQuality) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x1b2436);
+      envScene.add(new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.4));
+      this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+    }
+
+    this.playerLight = new THREE.PointLight(0x00f5d4, 5, 10, 1.5);
+    this.scene.add(this.playerLight);
+
+    this.reticleMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 0.82, 24),
+      new THREE.MeshBasicMaterial({ color: 0x00f5d4, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    this.reticleMesh.rotation.x = -Math.PI / 2;
+    this.reticleMesh.position.y = 0.06;
+    this.reticleMesh.visible = false;
+    this.scene.add(this.reticleMesh);
+
+    this.input = new InputManager(this.renderer.domElement, () => uiManager.isModalOpen() || this.mode !== 'playing', {
+      onInteract: () => this.handleInteract(),
+      onToggleJournal: () => {
+        if (this.mode === 'playing') uiManager.toggleJournal();
+      },
+      onToggleMap: () => {
+        if (this.mode === 'playing') uiManager.toggleCityMap();
+      },
+      onEscape: () => {
+        if (this.mode === 'playing') uiManager.handleEscapeKey();
+      },
+      onTogglePerf: () => {
+        if (this.mode === 'playing') uiManager.togglePerfPanel();
+      }
+    });
+
+    window.addEventListener('resize', this.handleResize);
+
+    uiManager.bindWorldCallbacks({
+      onStartNewGame: () => {
+        this.mode = 'playing';
+        this.resetWorldEntities();
+        uiManager.showOpeningSequence(
+          [
+            {
+              voiceId: 'intro_01',
+              title: 'BENGALURU, INDIA // 2042',
+              text: 'Rain falls over Indiranagar. Aanya Rao was walking home with the story of the year.'
+            },
+            {
+              voiceId: 'intro_02',
+              title: '11 MINUTES MISSING',
+              text: 'At 11:31 PM, her phone rang. Eleven minutes of security footage vanished. By 11:42, she was gone.'
+            }
+          ],
+          () => {
+            audioEngine.init(uiManager.getSettings());
+            audioEngine.playMusic('Sector');
+            uiManager.showFacilityHUD();
+          }
+        );
+      },
+      onSetDialogueShot: (shot) => {
+        this.focusCameraShot = shot;
+      },
+      onContinueGame: () => {
+        this.mode = 'playing';
+        this.resetWorldEntities();
+        audioEngine.init(uiManager.getSettings());
+        audioEngine.playMusic('Sector');
+        uiManager.showFacilityHUD();
+      },
+      onReturnTitle: () => {
+        this.mode = 'title';
+        this.focusWitnessId = null;
+        audioEngine.playMusic('Title');
+        this.showTitle();
+      },
+      onRestartChapter: () => {
+        this.mode = 'playing';
+        this.focusWitnessId = null;
+        this.resetWorldEntities();
+        audioEngine.playMusic('Sector');
+        uiManager.showFacilityHUD();
+      },
+      onInteract: () => this.handleInteract(),
+      onTouchMove: (x, y, sprint) => {
+        this.input.touchMove = { x, y, sprint };
+      },
+      onFastTravel: (x, z) => {
+        this.playerPos.set(x, 0, z);
+        if (this.playerChar) {
+          this.playerChar.root.position.copy(this.playerPos);
+        }
+        const mapped = map3DTo2D(this.playerPos);
+        const st = uiManager.getState();
+        st.playerX = mapped.x;
+        st.playerY = mapped.y;
+        saveGameState(st);
+      }
+    });
+
+    void this.initAssetsAndStart();
+  }
+
+  private async initAssetsAndStart(): Promise<void> {
+    const t0 = performance.now();
+    uiManager.showLoadingScreen('Loading Bengaluru 2042 Street & Characters...');
+
+    await Promise.all([
+      this.preloadModel('./models/Soldier.glb'),
+      this.preloadModel('./models/Xbot.glb')
+    ]);
+
+    uiManager.setLoadTimeMs(Math.round((performance.now() - t0) * 10) / 10);
+    this.spawnPlayer();
+    this.spawnPedestrians();
+    this.resetWorldEntities();
+    this.showTitle();
+    this.animate();
+  }
+
+  private spawnPedestrians(): void {
+    const configs = [
+      { url: './models/Xbot.glb', tint: 0x38bdf8, x: -16, z: -8.3, dir: 1, walk: 'walk' },
+      { url: './models/Soldier.glb', tint: 0xfbbf24, x: -4, z: -8.3, dir: -1, walk: 'Walk' },
+      { url: './models/Xbot.glb', tint: 0xa78bfa, x: 8, z: -8.3, dir: 1, walk: 'walk' },
+      { url: './models/Soldier.glb', tint: 0x10b981, x: 18, z: -8.3, dir: -1, walk: 'Walk' }
+    ];
+    for (const c of configs) {
+      const char = this.createCharacterInstance(c.url, c.tint, 0.96, c.walk);
+      char.root.position.set(c.x, 0, c.z);
+      char.root.rotation.y = c.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      this.scene.add(char.root);
+      this.pedestrians.push({ char, dir: c.dir, minX: -24, maxX: 24, speed: 1.45 });
+    }
+  }
+
+  private async preloadModel(url: string): Promise<void> {
+    const loader = new GLTFLoader();
+    try {
+      const gltf = await loader.loadAsync(url);
+      this.gltfCache.set(url, gltf);
+    } catch (err) {
+      console.warn(`Failed to load ${url}, using procedural 3D humanoid fallback:`, err);
+    }
+  }
+
+  private createCharacterInstance(
+    modelUrl: string,
+    tintHex: number,
+    scale = 1.0,
+    preferIdleName = 'Idle'
+  ): LoadedCharacter {
+    const cached = this.gltfCache.get(modelUrl);
+    const root = new THREE.Group();
+    const actions: Record<string, THREE.AnimationAction> = {};
+
+    if (cached) {
+      const cloned = SkeletonUtils.clone(cached.scene) as THREE.Group;
+      cloned.scale.setScalar(scale);
+      cloned.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          if (mesh.material) {
+            const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+            mat.color.lerp(new THREE.Color(tintHex), 0.35);
+            mesh.material = mat;
+          }
+        }
+      });
+      root.add(cloned);
+
+      const mixer = new THREE.AnimationMixer(cloned);
+      for (const clip of cached.animations) {
+        actions[clip.name] = mixer.clipAction(clip);
+      }
+
+      const idleKey = actions[preferIdleName] ? preferIdleName : Object.keys(actions)[0];
+      if (idleKey) {
+        actions[idleKey].play();
+      }
+      return { root, mixer, actions, currentAction: idleKey || '' };
+    }
+
+    // Articulated 3D humanoid fallback if GLB fails
+    const bodyMat = new THREE.MeshStandardMaterial({ color: tintHex, roughness: 0.4, metalness: 0.6 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, 0.3), bodyMat);
+    torso.position.y = 1.15;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), bodyMat);
+    head.position.y = 1.78;
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 0.2), bodyMat);
+    legL.position.set(-0.14, 0.38, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 0.2), bodyMat);
+    legR.position.set(0.14, 0.38, 0);
+    root.add(torso, head, legL, legR);
+
+    const mixer = new THREE.AnimationMixer(root);
+    return { root, mixer, actions, currentAction: '' };
+  }
+
+  private switchAnimation(char: LoadedCharacter, targetName: string): void {
+    if (!targetName || char.currentAction === targetName || !char.actions[targetName]) return;
+    const prev = char.actions[char.currentAction];
+    const next = char.actions[targetName];
+    if (prev) prev.fadeOut(0.18);
+    next.reset().fadeIn(0.18).play();
+    char.currentAction = targetName;
+  }
+
+  private spawnPlayer(): void {
+    if (this.playerChar) {
+      this.scene.remove(this.playerChar.root);
+    }
+    this.playerChar = this.createCharacterInstance('./models/Soldier.glb', 0x00f5d4, 1.0, 'Idle');
+    this.playerChar.root.position.copy(this.playerPos);
+    this.scene.add(this.playerChar.root);
+  }
+
+  private createWitnessLabel(name: string, role: string, colorHex: string): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgba(7, 11, 24, 0.85)';
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth = 4;
+    ctx.fillRect(16, 16, 480, 96);
+    ctx.strokeRect(16, 16, 480, 96);
+
+    ctx.fillStyle = colorHex;
+    ctx.font = 'bold 34px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(name, 256, 62);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '22px Consolas, monospace';
+    ctx.fillText(role, 256, 94);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+    sprite.scale.set(2.4, 0.6, 1);
+    return sprite;
+  }
+
+  private resetWorldEntities(): void {
+    const state = uiManager.getState();
+    this.playerPos.copy(map2DTo3D(state.playerX, state.playerY));
+    if (this.playerChar) {
+      this.playerChar.root.position.copy(this.playerPos);
+    }
+
+    // Clear old witnesses & evidence
+    for (const w of this.witnesses.values()) this.scene.remove(w.char.root);
+    this.witnesses.clear();
+    for (const e of this.evidenceNodes.values()) this.scene.remove(e.mesh);
+    this.evidenceNodes.clear();
+
+    const modelMap: Record<WitnessId, { url: string; tint: number; scale: number; idle: string }> = {
+      aria: { url: './models/Xbot.glb', tint: 0xa78bfa, scale: 0.98, idle: 'idle' },
+      vikram: { url: './models/Soldier.glb', tint: 0x10b981, scale: 1.04, idle: 'Idle' },
+      meera: { url: './models/Xbot.glb', tint: 0xe2e8f0, scale: 1.0, idle: 'idle' },
+      kabir: { url: './models/Soldier.glb', tint: 0xf59e0b, scale: 0.98, idle: 'Idle' },
+      julian: { url: './models/Soldier.glb', tint: 0x334155, scale: 1.02, idle: 'Idle' }
+    };
+
+    for (const w of Object.values(state.witnesses)) {
+      const cfg = modelMap[w.id];
+      const char = this.createCharacterInstance(cfg.url, cfg.tint, cfg.scale, cfg.idle);
+      const pos = map2DTo3D(w.x, w.y);
+      char.root.position.copy(pos);
+      const labelSprite = this.createWitnessLabel(w.name, w.role, w.colorHex);
+      labelSprite.position.set(0, 2.35, 0);
+      char.root.add(labelSprite);
+      this.scene.add(char.root);
+      this.witnesses.set(w.id, { id: w.id, char, pos, labelSprite });
+    }
+
+    // Evidence shards
+    for (const ev of Object.values(state.evidence)) {
+      if (ev.collected) continue;
+      const group = new THREE.Group();
+      const pos = map2DTo3D(ev.x, ev.y);
+      group.position.copy(pos);
+
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.36, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x00f5d4,
+          emissive: 0x10b981,
+          emissiveIntensity: 1.8,
+          roughness: 0.2
+        })
+      );
+      crystal.position.y = 0.85;
+      group.add(crystal);
+
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.28, 2.2, 12),
+        new THREE.MeshBasicMaterial({ color: 0x00f5d4, transparent: true, opacity: 0.22 })
+      );
+      beam.position.y = 1.1;
+      group.add(beam);
+
+      this.scene.add(group);
+      this.evidenceNodes.set(ev.id, { id: ev.id, mesh: group, pos });
+    }
+  }
+
+  private showTitle(): void {
+    uiManager.showTitleScreen();
+  }
+
+  private resolveCollision(nextPos: THREE.Vector3): void {
+    const r = 0.45;
+    nextPos.x = Math.max(-31.2, Math.min(31.2, nextPos.x));
+    nextPos.z = Math.max(-18.2, Math.min(18.2, nextPos.z));
+
+    for (const box of this.colliders) {
+      const closestX = Math.max(box.minX, Math.min(nextPos.x, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(nextPos.z, box.maxZ));
+      const dx = nextPos.x - closestX;
+      const dz = nextPos.z - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < r * r) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const overlap = r - dist;
+        nextPos.x += (dx / dist) * overlap;
+        nextPos.z += (dz / dist) * overlap;
+      }
+    }
+  }
+
+  private updateNearestTarget(): void {
+    let best: InteractTarget | null = null;
+    let bestDist = 3.2;
+
+    const consolePos = new THREE.Vector3(0, 0, 0.6);
+    const consoleDist = this.playerPos.distanceTo(consolePos);
+    if (consoleDist < 3.6) {
+      bestDist = consoleDist;
+      best = {
+        kind: 'console',
+        id: 'truth_console',
+        label: 'Inspect Case Table (Reconstruct 11 Minutes & Submit Verdict)',
+        pos: consolePos
+      };
+    }
+
+    for (const ev of this.evidenceNodes.values()) {
+      const d = this.playerPos.distanceTo(ev.pos);
+      if (d < bestDist) {
+        bestDist = d;
+        const item = uiManager.getState().evidence[ev.id];
+        best = { kind: 'evidence', id: ev.id, label: `Scan Evidence: ${item?.title ?? ev.id}`, pos: ev.pos };
+      }
+    }
+
+    for (const w of this.witnesses.values()) {
+      const d = this.playerPos.distanceTo(w.pos);
+      if (d < bestDist) {
+        bestDist = d;
+        const model = uiManager.getState().witnesses[w.id];
+        best = { kind: 'witness', id: w.id, label: `Interview ${model.name} (${model.role})`, pos: w.pos };
+      }
+    }
+
+    this.nearestTarget = best;
+    if (best && this.mode === 'playing' && !uiManager.isModalOpen()) {
+      this.reticleMesh.visible = true;
+      this.reticleMesh.position.set(best.pos.x, 0.06, best.pos.z);
+      uiManager.setInteractPrompt(best.label);
+    } else {
+      this.reticleMesh.visible = false;
+      uiManager.setInteractPrompt(null);
+    }
+  }
+
+  private handleInteract(): void {
+    if (this.mode !== 'playing' || uiManager.isModalOpen() || !this.nearestTarget) return;
+
+    const target = this.nearestTarget;
+    if (target.kind === 'evidence') {
+      const state = uiManager.getState();
+      const res = collectEvidence(state, target.id);
+      if (res.collectedNow) {
+        const node = this.evidenceNodes.get(target.id);
+        if (node) {
+          this.scene.remove(node.mesh);
+          this.evidenceNodes.delete(target.id);
+        }
+        audioEngine.playPickup();
+        saveGameState(state);
+        uiManager.refreshHUD();
+        uiManager.showToast(`FORENSIC DISCOVERY: ${res.title}`);
+      }
+      return;
+    }
+
+    if (target.kind === 'witness') {
+      const wId = target.id as WitnessId;
+      this.focusWitnessId = wId;
+      audioEngine.playDialogueBlip();
+      audioEngine.playMusic('Pulse');
+      uiManager.openDialogue(wId, () => {
+        this.focusWitnessId = null;
+        audioEngine.playMusic('Sector');
+      });
+      return;
+    }
+
+    if (target.kind === 'console') {
+      audioEngine.playUiClick();
+      audioEngine.playMusic('Urgent');
+      uiManager.openDecisionModal();
+    }
+  }
+
+  private handleResize = (): void => {
+    const w = this.container.clientWidth;
+    const h = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private animate = (): void => {
+    requestAnimationFrame(this.animate);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const elapsed = this.clock.elapsedTime;
+
+    // FPS tracking
+    this.fpsAccum += dt * 1000;
+    this.fpsFrames += 1;
+    if (this.fpsAccum >= 400) {
+      const fps = Math.round((this.fpsFrames * 1000) / this.fpsAccum);
+      const ms = Math.round((this.fpsAccum / this.fpsFrames) * 10) / 10;
+      uiManager.updatePerfStats(fps, ms);
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+
+    // Animate sky clouds, traffic signals, falling rain, passing vehicles & GLB pedestrians
+    const dayMix = (Math.sin(elapsed * 0.04) + 1) * 0.5;
+    this.animRefs.skyUpdate(elapsed, dayMix);
+
+    const signalGreen = Math.floor(elapsed / 6) % 2 === 0;
+    if (this.animRefs.trafficLights.length >= 2) {
+      (this.animRefs.trafficLights[0].material as THREE.MeshBasicMaterial).color.setHex(
+        signalGreen ? 0x22c55e : 0xef4444
+      );
+      (this.animRefs.trafficLights[1].material as THREE.MeshBasicMaterial).color.setHex(
+        signalGreen ? 0xef4444 : 0x22c55e
+      );
+    }
+
+    const rainArr = this.animRefs.rainPoints.geometry.attributes.position.array as Float32Array;
+    for (let i = 1; i < rainArr.length; i += 3) {
+      rainArr[i] -= dt * 16;
+      if (rainArr[i] < 0.2) rainArr[i] = 14.2;
+    }
+    this.animRefs.rainPoints.geometry.attributes.position.needsUpdate = true;
+
+    for (const car of this.animRefs.passingCars) {
+      if (car.axis === 'x') {
+        car.mesh.position.x += car.speed * car.dir * dt;
+        if (car.dir > 0 && car.mesh.position.x > car.max) car.mesh.position.x = car.min;
+        if (car.dir < 0 && car.mesh.position.x < car.min) car.mesh.position.x = car.max;
+      } else {
+        car.mesh.position.z += car.speed * car.dir * dt;
+        if (car.dir > 0 && car.mesh.position.z > car.max) car.mesh.position.z = car.min;
+        if (car.dir < 0 && car.mesh.position.z < car.min) car.mesh.position.z = car.max;
+      }
+    }
+
+    // Distance-based LOD animation update for rigged GLB pedestrians
+    for (const ped of this.pedestrians) {
+      ped.char.root.position.x += ped.speed * ped.dir * dt;
+      if (ped.dir > 0 && ped.char.root.position.x > ped.maxX) {
+        ped.dir = -1;
+        ped.char.root.rotation.y = -Math.PI / 2;
+      } else if (ped.dir < 0 && ped.char.root.position.x < ped.minX) {
+        ped.dir = 1;
+        ped.char.root.rotation.y = Math.PI / 2;
+      }
+      if (this.playerPos.distanceTo(ped.char.root.position) < 38) {
+        ped.char.mixer.update(dt);
+      }
+    }
+
+    for (const ev of this.evidenceNodes.values()) {
+      ev.mesh.children[0].rotation.y += dt * 1.4;
+      ev.mesh.children[0].position.y = 0.85 + Math.sin(elapsed * 2.4 + ev.pos.x) * 0.12;
+    }
+    if (this.reticleMesh.visible) {
+      this.reticleMesh.rotation.z += dt * 1.5;
+    }
+
+    // Update character mixers
+    if (this.playerChar) this.playerChar.mixer.update(dt);
+    for (const w of this.witnesses.values()) {
+      w.char.mixer.update(dt);
+      const d = this.playerPos.distanceTo(w.pos);
+      if (d < 4.5) {
+        const angle = Math.atan2(this.playerPos.x - w.pos.x, this.playerPos.z - w.pos.z);
+        w.char.root.rotation.y = angle;
+      }
+    }
+
+    if (this.mode === 'title') {
+      const orbitAngle = elapsed * 0.22;
+      this.camera.position.set(Math.sin(orbitAngle) * 11, 4.4, Math.cos(orbitAngle) * 11);
+      this.camera.lookAt(0, 1.5, 0.6);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    // Playing mode movement
+    const move = this.input.getMovementVector();
+    const len = Math.hypot(move.x, move.z);
+    if (len > 0 && this.playerChar) {
+      const speed = move.sprinting ? 8.8 : 5.2;
+      const forward = new THREE.Vector3(-Math.sin(this.input.yaw), 0, -Math.cos(this.input.yaw));
+      const right = new THREE.Vector3(Math.cos(this.input.yaw), 0, -Math.sin(this.input.yaw));
+
+      const dir = new THREE.Vector3()
+        .addScaledVector(forward, -move.z / len)
+        .addScaledVector(right, move.x / len)
+        .normalize();
+
+      this.playerPos.addScaledVector(dir, speed * dt);
+      this.resolveCollision(this.playerPos);
+
+      // Smoothly rotate character toward movement direction (Soldier.glb faces -Z by default, so +Math.PI)
+      const targetYaw = Math.atan2(dir.x, dir.z) + Math.PI;
+      let diff = targetYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * Math.min(1, dt * 12);
+
+      this.playerChar.root.position.copy(this.playerPos);
+      this.playerChar.root.rotation.y = this.playerYaw;
+      this.switchAnimation(this.playerChar, move.sprinting ? 'Run' : 'Walk');
+
+      this.stepTimer += dt * 1000;
+      if (this.stepTimer > (move.sprinting ? 230 : 340)) {
+        this.stepTimer = 0;
+        audioEngine.playTone(130, 0.03, 'triangle', 0.03);
+      }
+
+      const state = uiManager.getState();
+      const mapped = map3DTo2D(this.playerPos);
+      state.playerX = mapped.x;
+      state.playerY = mapped.y;
+      state.started = true;
+    } else if (this.playerChar) {
+      this.switchAnimation(this.playerChar, 'Idle');
+    }
+
+    this.playerLight.position.set(this.playerPos.x, 2.2, this.playerPos.z);
+    this.updateNearestTarget();
+
+    // Camera follow or alternating cinematic OTS / Close-up shots
+    if (this.focusWitnessId && this.witnesses.has(this.focusWitnessId)) {
+      const w = this.witnesses.get(this.focusWitnessId)!;
+      const toPlayer = this.playerPos.clone().sub(w.pos).normalize();
+      if (toPlayer.lengthSq() < 0.01) toPlayer.set(0, 0, 1);
+      const side = new THREE.Vector3(-toPlayer.z, 0, toPlayer.x);
+
+      if (this.focusCameraShot === 'closeup_witness') {
+        this.camTargetPos.copy(w.pos).addScaledVector(toPlayer, 2.2).addScaledVector(side, 0.35);
+        this.camTargetPos.y = 1.65;
+        this.camLookAt.set(w.pos.x, 1.45, w.pos.z);
+      } else if (this.focusCameraShot === 'ots_investigator') {
+        this.camTargetPos.copy(w.pos).addScaledVector(toPlayer, 1.4).addScaledVector(side, -0.75);
+        this.camTargetPos.y = 1.72;
+        this.camLookAt.set(this.playerPos.x, 1.45, this.playerPos.z);
+      } else {
+        // ots_witness
+        this.camTargetPos.copy(this.playerPos).addScaledVector(toPlayer, 1.5).addScaledVector(side, 0.75);
+        this.camTargetPos.y = 1.78;
+        this.camLookAt.set(w.pos.x, 1.45, w.pos.z);
+      }
+    } else {
+      const dist = this.input.distance;
+      const horiz = dist * Math.cos(this.input.pitch);
+      const vert = dist * Math.sin(this.input.pitch);
+      this.camTargetPos.set(
+        this.playerPos.x + Math.sin(this.input.yaw) * horiz,
+        this.playerPos.y + vert + 1.2,
+        this.playerPos.z + Math.cos(this.input.yaw) * horiz
+      );
+      this.camLookAt.set(this.playerPos.x, 1.3, this.playerPos.z);
+    }
+
+    this.camera.position.lerp(this.camTargetPos, Math.min(1, dt * 8));
+    this.camera.lookAt(this.camLookAt);
+
+    if (this.mode === 'playing' && !uiManager.isModalOpen()) {
+      uiManager.updateMinimap(this.playerPos.x, this.playerPos.z, this.playerYaw);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+}

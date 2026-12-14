@@ -1,0 +1,22 @@
+{
+  "name": "memory-leak-game",
+  "version": "1.0.0",
+  "description": "MEMORY LEAK: THE FRACTURED MIND — A cinematic psychological mystery & investigative adventure built with Phaser 3, TypeScript, and Vite.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types tests/engine.test.ts"
+  },
+  "dependencies": {
+    "@types/three": "^0.187.0",
+    "phaser": "^3.87.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
