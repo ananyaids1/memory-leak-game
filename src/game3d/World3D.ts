@@ -67,6 +67,11 @@ export class World3D {
   private reticleMesh: THREE.Mesh;
 
   private mode: 'title' | 'playing' = 'title';
+  private introStageIndex = 0;
+  private gameplayGroup = new THREE.Group();
+  private introGroup = new THREE.Group();
+  private introEmbers: THREE.Points | null = null;
+  private introWarrior: LoadedCharacter | null = null;
   private focusWitnessId: WitnessId | null = null;
   private focusCameraShot: 'ots_witness' | 'ots_investigator' | 'closeup_witness' = 'ots_witness';
   private nearestTarget: InteractTarget | null = null;
@@ -111,7 +116,11 @@ export class World3D {
     this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
 
-    const built = buildFacilityEnvironment(this.scene, preset);
+    this.scene.add(this.gameplayGroup);
+    this.scene.add(this.introGroup);
+    this.gameplayGroup.visible = false;
+
+    const built = buildFacilityEnvironment(this.gameplayGroup as unknown as THREE.Scene, preset);
     this.colliders = built.colliders;
     this.animRefs = built.animRefs;
 
@@ -126,7 +135,7 @@ export class World3D {
     }
 
     this.playerLight = new THREE.PointLight(0x00f5d4, 5, 10, 1.5);
-    this.scene.add(this.playerLight);
+    this.gameplayGroup.add(this.playerLight);
 
     this.reticleMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.65, 0.82, 24),
@@ -135,7 +144,7 @@ export class World3D {
     this.reticleMesh.rotation.x = -Math.PI / 2;
     this.reticleMesh.position.y = 0.06;
     this.reticleMesh.visible = false;
-    this.scene.add(this.reticleMesh);
+    this.gameplayGroup.add(this.reticleMesh);
 
     this.input = new InputManager(this.renderer.domElement, () => uiManager.isModalOpen() || this.mode !== 'playing', {
       onInteract: () => this.handleInteract(),
@@ -158,32 +167,25 @@ export class World3D {
     uiManager.bindWorldCallbacks({
       onStartNewGame: () => {
         this.mode = 'playing';
+        this.introGroup.visible = false;
+        this.gameplayGroup.visible = true;
+        if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = 0.011;
         this.resetWorldEntities();
-        uiManager.showOpeningSequence(
-          [
-            {
-              voiceId: 'intro_01',
-              title: 'BENGALURU, INDIA // 2042',
-              text: 'Rain falls over Indiranagar. Aanya Rao was walking home with the story of the year.'
-            },
-            {
-              voiceId: 'intro_02',
-              title: '11 MINUTES MISSING',
-              text: 'At 11:31 PM, her phone rang. Eleven minutes of security footage vanished. By 11:42, she was gone.'
-            }
-          ],
-          () => {
-            audioEngine.init(uiManager.getSettings());
-            audioEngine.playMusic('Sector');
-            uiManager.showFacilityHUD();
-          }
-        );
+        audioEngine.init(uiManager.getSettings());
+        audioEngine.playMusic('Sector');
+        uiManager.showFacilityHUD();
       },
       onSetDialogueShot: (shot) => {
         this.focusCameraShot = shot;
       },
+      onSetIntroScene: (stageIdx: number) => {
+        this.introStageIndex = stageIdx;
+      },
       onContinueGame: () => {
         this.mode = 'playing';
+        this.introGroup.visible = false;
+        this.gameplayGroup.visible = true;
+        if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = 0.011;
         this.resetWorldEntities();
         audioEngine.init(uiManager.getSettings());
         audioEngine.playMusic('Sector');
@@ -191,9 +193,12 @@ export class World3D {
       },
       onReturnTitle: () => {
         this.mode = 'title';
+        this.introStageIndex = 4;
+        this.introGroup.visible = true;
+        this.gameplayGroup.visible = false;
         this.focusWitnessId = null;
         audioEngine.playMusic('Title');
-        this.showTitle();
+        uiManager.showTitleScreen();
       },
       onRestartChapter: () => {
         this.mode = 'playing';
@@ -232,11 +237,81 @@ export class World3D {
     ]);
 
     uiManager.setLoadTimeMs(Math.round((performance.now() - t0) * 10) / 10);
+    this.buildShadowIntroStage();
     this.spawnPlayer();
     this.spawnPedestrians();
     this.resetWorldEntities();
     this.showTitle();
     this.animate();
+  }
+
+  private buildShadowIntroStage(): void {
+    // Separate Shadow Fight-inspired dark stone & bronze sanctuary for Intro & Main Menu
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(24, 32),
+      new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.45, metalness: 0.35 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    this.introGroup.add(floor);
+
+    const dais = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.4, 2.8, 0.35, 16),
+      new THREE.MeshStandardMaterial({ color: 0x261c16, roughness: 0.6, metalness: 0.4 })
+    );
+    dais.position.set(0, 0.175, 0);
+    this.introGroup.add(dais);
+
+    // Ruined stone pillars & distant archway silhouettes
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.85 });
+    const pillarCoords: Array<[number, number, number]> = [
+      [-6.5, -5.5, 6.2],
+      [6.5, -5.5, 5.4],
+      [-9.5, 2.0, 4.8],
+      [9.5, 2.0, 5.8],
+      [-4.2, -10.0, 7.0],
+      [4.2, -10.0, 6.5]
+    ];
+    for (const [px, pz, ph] of pillarCoords) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(1.1, ph, 1.1), pillarMat);
+      p.position.set(px, ph / 2, pz);
+      this.introGroup.add(p);
+    }
+
+    // Dramatic Shadow Fight bronze, crimson, and moonlit lighting
+    this.introGroup.add(new THREE.AmbientLight(0x2a1d17, 0.9));
+    const moon = new THREE.DirectionalLight(0xcbd5e1, 1.3);
+    moon.position.set(-8, 14, -10);
+    this.introGroup.add(moon);
+
+    const bronzeRim = new THREE.PointLight(0xd97706, 28, 18, 1.4);
+    bronzeRim.position.set(3.2, 3.2, -2.5);
+    this.introGroup.add(bronzeRim);
+
+    const crimsonBack = new THREE.PointLight(0x991b1b, 32, 20, 1.4);
+    crimsonBack.position.set(-3.5, 2.6, -4.5);
+    this.introGroup.add(crimsonBack);
+
+    // Warrior / Investigator silhouette on the dais
+    this.introWarrior = this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, 1.15, 'Idle');
+    this.introWarrior.root.position.set(0, 0.35, 0);
+    this.introWarrior.root.rotation.y = Math.PI;
+    this.introGroup.add(this.introWarrior.root);
+
+    // Floating golden & crimson embers
+    const count = 260;
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 22;
+      pos[i * 3 + 1] = Math.random() * 7 + 0.2;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 22;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.introEmbers = new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.09, transparent: true, opacity: 0.72 })
+    );
+    this.introGroup.add(this.introEmbers);
   }
 
   private spawnPedestrians(): void {
@@ -251,6 +326,7 @@ export class World3D {
       char.root.position.set(c.x, 0, c.z);
       char.root.rotation.y = c.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       this.scene.add(char.root);
+      this.gameplayGroup.add(char.root);
       this.pedestrians.push({ char, dir: c.dir, minX: -24, maxX: 24, speed: 1.45 });
     }
   }
@@ -342,7 +418,7 @@ export class World3D {
     bag.position.set(-0.28, 1.05, 0.05);
     this.playerChar.root.add(bag);
     this.playerChar.root.position.copy(this.playerPos);
-    this.scene.add(this.playerChar.root);
+    this.gameplayGroup.add(this.playerChar.root);
   }
 
   private createWitnessLabel(name: string, role: string, colorHex: string): THREE.Sprite {
@@ -379,9 +455,9 @@ export class World3D {
     }
 
     // Clear old witnesses & evidence
-    for (const w of this.witnesses.values()) this.scene.remove(w.char.root);
+    for (const w of this.witnesses.values()) this.gameplayGroup.remove(w.char.root);
     this.witnesses.clear();
-    for (const e of this.evidenceNodes.values()) this.scene.remove(e.mesh);
+    for (const e of this.evidenceNodes.values()) this.gameplayGroup.remove(e.mesh);
     this.evidenceNodes.clear();
 
     const modelMap: Record<WitnessId, { url: string; tint: number; scale: number; idle: string }> = {
@@ -432,7 +508,7 @@ export class World3D {
       const labelSprite = this.createWitnessLabel(w.name, w.role, w.colorHex);
       labelSprite.position.set(0, 2.35, 0);
       char.root.add(labelSprite);
-      this.scene.add(char.root);
+      this.gameplayGroup.add(char.root);
       this.witnesses.set(w.id, { id: w.id, char, pos, labelSprite });
     }
 
@@ -462,7 +538,7 @@ export class World3D {
       beam.position.y = 1.1;
       group.add(beam);
 
-      this.scene.add(group);
+      this.gameplayGroup.add(group);
       this.evidenceNodes.set(ev.id, { id: ev.id, mesh: group, pos });
     }
   }
@@ -546,7 +622,7 @@ export class World3D {
       if (res.collectedNow) {
         const node = this.evidenceNodes.get(target.id);
         if (node) {
-          this.scene.remove(node.mesh);
+          this.gameplayGroup.remove(node.mesh);
           this.evidenceNodes.delete(target.id);
         }
         audioEngine.playPickup();
@@ -697,9 +773,48 @@ export class World3D {
     }
 
     if (this.mode === 'title') {
-      const orbitAngle = elapsed * 0.22;
-      this.camera.position.set(Math.sin(orbitAngle) * 11, 4.4, Math.cos(orbitAngle) * 11);
-      this.camera.lookAt(0, 1.5, 0.6);
+      // Dedicated Shadow-Fight Intro & Main Menu 3D Stage (Gameplay hidden)
+      this.scene.background = new THREE.Color(0x0c0908);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(0x16100e);
+        this.scene.fog.density = 0.032;
+      }
+      if (this.introWarrior) this.introWarrior.mixer.update(dt);
+      if (this.introEmbers) {
+        const arr = this.introEmbers.geometry.attributes.position.array as Float32Array;
+        for (let i = 1; i < arr.length; i += 3) {
+          arr[i] += dt * 0.75;
+          if (arr[i] > 7.2) arr[i] = 0.2;
+        }
+        this.introEmbers.geometry.attributes.position.needsUpdate = true;
+      }
+
+      const stage = this.introStageIndex;
+      if (stage === 0) {
+        // Scene 1: The Mystery (pull back through ruined pillars)
+        this.camTargetPos.set(Math.sin(elapsed * 0.25) * 1.5, 2.8, 9.5 - (elapsed % 6) * 0.3);
+        this.camLookAt.set(0, 1.6, 0);
+      } else if (stage === 1) {
+        // Scene 2: The Warrior (dramatic orbit close-up)
+        const ang = elapsed * 0.55;
+        this.camTargetPos.set(Math.sin(ang) * 3.1, 1.9, Math.cos(ang) * 3.1);
+        this.camLookAt.set(0, 1.55, 0);
+      } else if (stage === 2) {
+        // Scene 3: The World (lateral sweep)
+        this.camTargetPos.set(-4.5 + Math.sin(elapsed * 0.4) * 3.5, 3.2, 6.5);
+        this.camLookAt.set(0, 1.4, -2);
+      } else if (stage === 3) {
+        // Scene 4: The Story (low-angle hero shot)
+        this.camTargetPos.set(1.8, 1.1, 3.6);
+        this.camLookAt.set(0, 1.75, 0);
+      } else {
+        // Scene 5 & Main Menu: Warrior framed cleanly on the right
+        this.camTargetPos.set(-2.2, 1.85, 4.8);
+        this.camLookAt.set(-0.9, 1.45, 0);
+      }
+
+      this.camera.position.lerp(this.camTargetPos, Math.min(1, dt * 3.5));
+      this.camera.lookAt(this.camLookAt);
       this.renderer.render(this.scene, this.camera);
       return;
     }

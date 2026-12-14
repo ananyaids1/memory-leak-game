@@ -15,6 +15,8 @@ class CinematicAudioEngine {
   private activeVoiceId: string | null = null;
   private playedOnceIds = new Set<string>();
   private lastPlayedAt = new Map<string, number>();
+  private voiceQueue: Array<{ voiceId: string; text: string; onStart?: () => void; onDone?: () => void }> = [];
+  private isQueuePlaying = false;
   private voiceFallbackTimer: number | null = null;
   private fadeInterval: number | null = null;
   private unlocked = false;
@@ -230,19 +232,55 @@ class CinematicAudioEngine {
     });
   }
 
+  public enqueueNarration(
+    items: Array<{ voiceId: string; text: string; onStart?: () => void; onDone?: () => void }>
+  ): void {
+    this.stopVoice();
+    this.voiceQueue = [...items];
+    this.isQueuePlaying = true;
+    this.processNextInQueue();
+  }
+
+  private processNextInQueue(): void {
+    if (!this.isQueuePlaying || this.voiceQueue.length === 0) {
+      this.isQueuePlaying = false;
+      return;
+    }
+    const next = this.voiceQueue.shift()!;
+    next.onStart?.();
+    this.playVoice(
+      next.voiceId,
+      next.text,
+      'investigator',
+      () => {
+        next.onDone?.();
+        if (this.isQueuePlaying) {
+          this.processNextInQueue();
+        }
+      },
+      { once: false }
+    );
+  }
+
   private playSpeechSynthesisFallback(
     text: string,
-    speakerKind: 'witness' | 'investigator',
+    _speakerKind: 'witness' | 'investigator',
     onEnded: () => void
   ): void {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'en-US';
-        utter.pitch = speakerKind === 'investigator' ? 0.95 : 1.05;
-        utter.rate = 0.98;
-        utter.volume = this.settings?.muted ? 0 : (this.settings?.voiceVolume ?? 0.95);
+        utter.lang = 'en-GB';
+        // Strictly select a deep male English voice — never fall back to a female voice
+        const voices = window.speechSynthesis.getVoices();
+        const maleVoice = voices.find((v) =>
+          /ryan|david|mark|daniel|guy|george|male/i.test(v.name) && /en/i.test(v.lang)
+        );
+        if (maleVoice) utter.voice = maleVoice;
+        utter.pitch = 0.72;
+        utter.rate = 0.85;
+        utter.volume = this.settings?.muted ? 0 : (this.settings?.narrationVolume ?? 0.95);
         utter.onend = () => onEnded();
         utter.onerror = () => onEnded();
         window.speechSynthesis.speak(utter);
@@ -251,7 +289,7 @@ class CinematicAudioEngine {
         // Fall through to timer
       }
     }
-    const ms = Math.max(2200, Math.min(5500, text.length * 48));
+    const ms = Math.max(2600, Math.min(6000, text.length * 55));
     this.voiceFallbackTimer = window.setTimeout(onEnded, ms);
   }
 
@@ -274,6 +312,8 @@ class CinematicAudioEngine {
   }
 
   public stopVoice(): void {
+    this.isQueuePlaying = false;
+    this.voiceQueue = [];
     if (this.voiceFallbackTimer) {
       window.clearTimeout(this.voiceFallbackTimer);
       this.voiceFallbackTimer = null;

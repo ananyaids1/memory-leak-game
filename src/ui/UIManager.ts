@@ -26,6 +26,7 @@ interface WorldCallbacks {
   onInteract: () => void;
   onTouchMove: (x: number, y: number, sprint: boolean, crouch?: boolean) => void;
   onSetDialogueShot: (shot: 'ots_witness' | 'ots_investigator' | 'closeup_witness') => void;
+  onSetIntroScene: (stageIdx: number) => void;
   onFastTravel: (x: number, z: number) => void;
 }
 
@@ -181,93 +182,92 @@ class UIManager {
     if (!this.root) return;
     let finished = false;
     let idx = 0;
+    let audioStarted = false;
+    let visualTimer: number | null = null;
 
-    const lines = [
-      { id: 'intro_dark_1', tag: 'BENGALURU // 2042', text: 'Every city hides a secret.', sfx: 'piano' },
-      { id: 'intro_dark_2', tag: 'MEMORY TRACE // 23:31', text: 'Every memory hides a lie.', sfx: 'piano' },
-      { id: 'intro_dark_3', tag: 'CCTV FEED // CORRUPTED', text: 'Eleven minutes... Eleven minutes were erased.', sfx: 'glitch' },
-      { id: 'intro_dark_4', tag: 'THE LAST 11 MINUTES', text: 'But someone remembers.', sfx: 'piano' },
-      { id: 'intro_dark_5', tag: 'THE FRACTURED MIND', text: 'Are you ready to discover what really happened?', sfx: 'piano' }
+    const scenes = [
+      { id: 'intro_dark_1', chapter: 'SCENE I // THE MYSTERY', text: 'Every city hides a secret.', durationMs: 6200 },
+      { id: 'intro_dark_2', chapter: 'SCENE II // THE WARRIOR', text: 'Every memory hides a lie.', durationMs: 6500 },
+      { id: 'intro_dark_3', chapter: 'SCENE III // THE WORLD', text: 'Eleven minutes... Eleven minutes were erased.', durationMs: 7000 },
+      { id: 'intro_dark_4', chapter: 'SCENE IV // THE STORY', text: 'But someone remembers.', durationMs: 6000 },
+      { id: 'intro_dark_5', chapter: 'SCENE V // THE FRACTURED MIND', text: 'Are you ready to discover what really happened?', durationMs: 6500 }
     ];
 
     const finish = () => {
       if (finished) return;
       finished = true;
+      if (visualTimer) window.clearTimeout(visualTimer);
       audioEngine.stopVoice();
+      this.worldCallbacks?.onSetIntroScene(4);
       onDone();
+    };
+
+    const startAudioQueue = () => {
+      if (audioStarted || finished) return;
+      audioStarted = true;
+      audioEngine.init(this.settings);
+      audioEngine.playMusic('Title');
+      audioEngine.enqueueNarration(
+        scenes.map((s) => ({
+          voiceId: s.id,
+          text: s.text
+        }))
+      );
+      const btn = document.getElementById('btn-boot-audio');
+      if (btn) btn.style.display = 'none';
     };
 
     const renderIntroStep = () => {
       if (!this.root || finished) return;
-      const cur = lines[idx];
+      const cur = scenes[idx];
       if (!cur) {
         finish();
         return;
       }
+      this.worldCallbacks?.onSetIntroScene(idx);
+
       this.root.innerHTML = `
         <div class="sf-intro-wrap ui-interactive">
           <div class="sf-smoke"></div>
-          <div style="position: relative; z-index: 2; max-width: 760px; text-align: center;">
-            <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.tag}</div>
-            <h1 class="sf-metallic-title">MEMORY LEAK</h1>
-            <div style="font-size: 13px; letter-spacing: 0.34em; color: #f59e0b; margin: 4px 0 18px;">THE FRACTURED MIND</div>
-            <p style="font-size: clamp(18px, 2.5vw, 24px); color: #fef3c7; line-height: 1.5; min-height: 60px; margin: 0 0 24px; font-weight: 600; text-shadow: 0 2px 12px rgba(0,0,0,0.9);">
+          <div style="position: relative; z-index: 2; max-width: 780px; text-align: center;">
+            <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.chapter}</div>
+            ${idx >= 4 ? `<h1 class="sf-metallic-title">MEMORY LEAK</h1><div style="font-size: 13px; letter-spacing: 0.34em; color: #f59e0b; margin: 4px 0 14px;">THE FRACTURED MIND</div>` : ''}
+            <p style="font-size: clamp(19px, 2.6vw, 26px); color: #fef3c7; line-height: 1.5; min-height: 60px; margin: 8px 0 22px; font-weight: 600; text-shadow: 0 2px 14px rgba(0,0,0,0.95);">
               "${this.escape(cur.text)}"
             </p>
             <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
               ${
-                idx === 0
-                  ? `<button id="btn-boot-play" class="btn btn-primary" type="button">Begin Narration</button>`
-                  : `<button id="btn-boot-next" class="btn btn-primary" type="button">${idx < lines.length - 1 ? 'Next' : 'Enter Menu'}</button>`
+                !audioStarted
+                  ? `<button id="btn-boot-audio" class="btn btn-primary" type="button">Enable Narrator Audio</button>`
+                  : ''
               }
-              <button id="btn-boot-skip" class="btn" type="button">Skip Intro</button>
+              <button id="btn-boot-skip" class="btn" type="button">Skip Intro (${idx + 1}/${scenes.length})</button>
             </div>
           </div>
         </div>
       `;
 
-      const playCur = () => {
-        if (cur.sfx === 'glitch') audioEngine.playStaticGlitch();
-        else audioEngine.playMysteryPianoNote(220 + idx * 22);
-
-        audioEngine.playVoice(
-          cur.id,
-          cur.text,
-          'witness',
-          () => {
-            if (finished) return;
-            if (idx < lines.length - 1) {
-              idx += 1;
-              renderIntroStep();
-              playCur();
-            } else {
-              setTimeout(finish, 500);
-            }
-          },
-          { once: true }
-        );
-      };
-
-      document.getElementById('btn-boot-play')?.addEventListener('click', () => {
-        audioEngine.init(this.settings);
-        audioEngine.playMusic('Title');
-        playCur();
+      document.getElementById('btn-boot-audio')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startAudioQueue();
       });
-      document.getElementById('btn-boot-next')?.addEventListener('click', () => {
-        audioEngine.playUiClick();
-        if (idx < lines.length - 1) {
-          idx += 1;
-          renderIntroStep();
-          playCur();
-        } else {
-          finish();
-        }
-      });
-      document.getElementById('btn-boot-skip')?.addEventListener('click', () => {
+      document.getElementById('btn-boot-skip')?.addEventListener('click', (e) => {
+        e.stopPropagation();
         audioEngine.init(this.settings);
         audioEngine.playUiClick();
         finish();
       });
+
+      if (visualTimer) window.clearTimeout(visualTimer);
+      visualTimer = window.setTimeout(() => {
+        if (finished) return;
+        if (idx < scenes.length - 1) {
+          idx += 1;
+          renderIntroStep();
+        } else {
+          finish();
+        }
+      }, cur.durationMs);
     };
 
     renderIntroStep();
