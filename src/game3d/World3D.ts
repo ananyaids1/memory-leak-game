@@ -333,7 +333,14 @@ export class World3D {
     if (this.playerChar) {
       this.scene.remove(this.playerChar.root);
     }
-    this.playerChar = this.createCharacterInstance('./models/Soldier.glb', 0x00f5d4, 1.0, 'Idle');
+    this.playerChar = this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, 1.0, 'Idle');
+    // Distinct investigator shoulder bag
+    const bag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.34, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.7 })
+    );
+    bag.position.set(-0.28, 1.05, 0.05);
+    this.playerChar.root.add(bag);
     this.playerChar.root.position.copy(this.playerPos);
     this.scene.add(this.playerChar.root);
   }
@@ -390,6 +397,38 @@ export class World3D {
       const char = this.createCharacterInstance(cfg.url, cfg.tint, cfg.scale, cfg.idle);
       const pos = map2DTo3D(w.x, w.y);
       char.root.position.copy(pos);
+
+      // Distinct 3D silhouette accessories per character
+      if (w.id === 'kabir') {
+        const pack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.38, 0.45, 0.28),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
+        );
+        pack.position.set(0, 1.22, -0.24);
+        char.root.add(pack);
+      } else if (w.id === 'vikram') {
+        const cap = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.15, 0.16, 0.1, 10),
+          new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.6 })
+        );
+        cap.position.set(0, 1.82, 0);
+        char.root.add(cap);
+      } else if (w.id === 'julian') {
+        const brief = new THREE.Mesh(
+          new THREE.BoxGeometry(0.1, 0.3, 0.4),
+          new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.5, roughness: 0.4 })
+        );
+        brief.position.set(0.32, 0.65, 0);
+        char.root.add(brief);
+      } else if (w.id === 'meera') {
+        const coat = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.24, 0.28, 0.72, 10),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 })
+        );
+        coat.position.set(0, 1.05, 0);
+        char.root.add(coat);
+      }
+
       const labelSprite = this.createWitnessLabel(w.name, w.role, w.colorHex);
       labelSprite.position.set(0, 2.35, 0);
       char.root.add(labelSprite);

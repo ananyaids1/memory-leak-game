@@ -17,7 +17,7 @@ export class InputManager {
   public touchMove = { x: 0, y: 0, sprint: false, crouch: false };
   private crouchToggled = false;
 
-  private dragging = false;
+  private cameraPointerId: number | null = null;
   private lastMouseX = 0;
   private lastMouseY = 0;
 
@@ -32,6 +32,7 @@ export class InputManager {
     canvas.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     canvas.addEventListener('wheel', this.handleWheel, { passive: true });
   }
 
@@ -84,18 +85,18 @@ export class InputManager {
 
   private handleBlur = (): void => {
     this.keysDown.clear();
-    this.dragging = false;
+    this.cameraPointerId = null;
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
-    if (this.isModalOpenFn()) return;
-    this.dragging = true;
+    if (this.isModalOpenFn() || this.cameraPointerId !== null) return;
+    this.cameraPointerId = e.pointerId;
     this.lastMouseX = e.clientX;
     this.lastMouseY = e.clientY;
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
-    if (!this.dragging || this.isModalOpenFn()) return;
+    if (e.pointerId !== this.cameraPointerId || this.isModalOpenFn()) return;
     const dx = e.clientX - this.lastMouseX;
     const dy = e.clientY - this.lastMouseY;
     this.lastMouseX = e.clientX;
@@ -105,8 +106,10 @@ export class InputManager {
     this.pitch = Math.max(0.18, Math.min(1.05, this.pitch + dy * 0.0045));
   };
 
-  private handlePointerUp = (): void => {
-    this.dragging = false;
+  private handlePointerUp = (e: PointerEvent): void => {
+    if (e.pointerId === this.cameraPointerId) {
+      this.cameraPointerId = null;
+    }
   };
 
   private handleWheel = (e: WheelEvent): void => {

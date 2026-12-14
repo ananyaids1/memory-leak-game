@@ -64,6 +64,19 @@ class UIManager {
 
   public mount(root: HTMLElement): void {
     this.root = root;
+    this.applyControlMode();
+    window.addEventListener('resize', () => this.applyControlMode());
+    window.addEventListener('orientationchange', () => this.applyControlMode());
+  }
+
+  public applyControlMode(): void {
+    if (typeof document === 'undefined') return;
+    const mode = this.settings.controlMode ?? 'auto';
+    const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const hasTouch = (navigator.maxTouchPoints ?? 0) > 0;
+    const isMobile = mode === 'mobile' || (mode === 'auto' && (uaMobile || coarse || (hasTouch && window.innerWidth <= 1024)));
+    document.body.classList.toggle('mobile-controls', isMobile);
   }
 
   public getState(): GameState {
@@ -167,6 +180,16 @@ class UIManager {
   public showBootIntro(onDone: () => void): void {
     if (!this.root) return;
     let finished = false;
+    let idx = 0;
+
+    const lines = [
+      { id: 'intro_dark_1', tag: 'SIGNAL // 00:00', text: 'Every city hides a secret.', sfx: 'hum' },
+      { id: 'intro_dark_2', tag: 'MEMORY TRACE // 23:31', text: 'Every memory hides a lie.', sfx: 'hum' },
+      { id: 'intro_dark_3', tag: 'CCTV STATIC // CORRUPTED', text: 'Eleven minutes... Eleven minutes were erased.', sfx: 'glitch' },
+      { id: 'intro_dark_4', tag: 'BENGALURU — 2042', text: 'But someone remembers.', sfx: 'piano' },
+      { id: 'intro_dark_5', tag: 'MEMORY LEAK', text: 'Are you ready to discover what really happened?', sfx: 'piano' }
+    ];
+
     const finish = () => {
       if (finished) return;
       finished = true;
@@ -174,43 +197,71 @@ class UIManager {
       onDone();
     };
 
-    this.root.innerHTML = `
-      <div class="modal-backdrop ui-interactive" style="background: #050608;">
-        <div class="modal-panel" style="max-width: 680px; padding: 34px; text-align: center; border-color: rgba(245,158,11,0.5);">
-          <div id="boot-tag" class="badge badge-amber" style="margin-bottom: 12px;">CCTV FEED // CAM-04</div>
-          <h2 id="boot-title" style="margin: 8px 0; font-size: 24px; letter-spacing: 0.16em; color: #f59e0b;">
-            MEMORY FRAGMENT DETECTED...
-          </h2>
-          <div style="font-family: var(--font-mono); font-size: 13px; color: #94a3b8; margin-bottom: 18px;">
-            BENGALURU — 2042 • 23:31 – 23:42 IST
-          </div>
-          <p id="boot-sub" style="font-size: 17px; color: #f8fafc; line-height: 1.6; min-height: 52px; margin: 0 0 24px;">
-            "Eleven minutes disappeared. But someone remembers what happened."
-          </p>
-          <div style="display: flex; gap: 12px; justify-content: center;">
-            <button id="btn-boot-play" class="btn btn-primary" type="button">Play Signal & Enter</button>
-            <button id="btn-boot-skip" class="btn" type="button">Skip Intro</button>
+    const renderIntroStep = () => {
+      if (!this.root || finished) return;
+      const cur = lines[idx];
+      if (!cur) {
+        finish();
+        return;
+      }
+      this.root.innerHTML = `
+        <div class="modal-backdrop ui-interactive" style="background: #030406;">
+          <div class="modal-panel" style="max-width: 700px; padding: 38px 28px; text-align: center; border-color: rgba(244,63,94,0.45); background: #07080c;">
+            <div class="badge badge-amber" style="margin-bottom: 14px; letter-spacing: 0.18em;">${cur.tag}</div>
+            <p style="font-size: clamp(20px, 3vw, 28px); color: #f8fafc; line-height: 1.5; min-height: 76px; margin: 14px 0 28px; font-weight: 600; letter-spacing: 0.04em;">
+              "${this.escape(cur.text)}"
+            </p>
+            <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
+              ${
+                idx === 0
+                  ? `<button id="btn-boot-play" class="btn btn-primary" type="button">Begin Narration</button>`
+                  : `<button id="btn-boot-next" class="btn btn-primary" type="button">${idx < lines.length - 1 ? 'Next' : 'Enter Title'}</button>`
+              }
+              <button id="btn-boot-skip" class="btn" type="button">Skip Intro</button>
+            </div>
           </div>
         </div>
-      </div>
-    `;
+      `;
 
-    document.getElementById('btn-boot-play')?.addEventListener('click', () => {
-      audioEngine.init(this.settings);
-      audioEngine.playStaticGlitch();
-      audioEngine.playMysteryPianoNote(293.66);
-      audioEngine.playVoice(
-        'intro_00',
-        'Eleven minutes disappeared. But someone remembers what happened.',
-        'witness',
-        () => finish()
-      );
-    });
-    document.getElementById('btn-boot-skip')?.addEventListener('click', () => {
-      audioEngine.init(this.settings);
-      audioEngine.playUiClick();
-      finish();
-    });
+      const playCur = () => {
+        if (cur.sfx === 'glitch') audioEngine.playStaticGlitch();
+        else if (cur.sfx === 'piano') audioEngine.playMysteryPianoNote(261.63);
+        else audioEngine.playMysteryPianoNote(196.0);
+
+        audioEngine.playVoice(cur.id, cur.text, 'witness', () => {
+          if (finished) return;
+          if (idx < lines.length - 1) {
+            idx += 1;
+            renderIntroStep();
+            playCur();
+          } else {
+            setTimeout(finish, 600);
+          }
+        });
+      };
+
+      document.getElementById('btn-boot-play')?.addEventListener('click', () => {
+        audioEngine.init(this.settings);
+        playCur();
+      });
+      document.getElementById('btn-boot-next')?.addEventListener('click', () => {
+        audioEngine.playUiClick();
+        if (idx < lines.length - 1) {
+          idx += 1;
+          renderIntroStep();
+          playCur();
+        } else {
+          finish();
+        }
+      });
+      document.getElementById('btn-boot-skip')?.addEventListener('click', () => {
+        audioEngine.init(this.settings);
+        audioEngine.playUiClick();
+        finish();
+      });
+    };
+
+    renderIntroStep();
   }
 
   public showTitleScreen(): void {
@@ -237,6 +288,7 @@ class UIManager {
               : ''
           }
           <button id="btn-new-game" class="menu-item-btn ${hasSave ? '' : 'primary'}">New Investigation</button>
+          <button id="btn-title-replay-intro" class="menu-item-btn">Replay Intro</button>
           <button id="btn-title-controls" class="menu-item-btn">Controls & Guide</button>
           <button id="btn-title-settings" class="menu-item-btn">Settings</button>
           <button id="btn-title-credits" class="menu-item-btn">Credits</button>
@@ -263,6 +315,12 @@ class UIManager {
         this.state = saved;
       }
       this.worldCallbacks?.onContinueGame();
+    });
+
+    document.getElementById('btn-title-replay-intro')?.addEventListener('click', () => {
+      audioEngine.init(this.settings);
+      audioEngine.playUiClick();
+      this.showBootIntro(() => this.showTitleScreen());
     });
 
     document.getElementById('btn-title-controls')?.addEventListener('click', () => {
@@ -1084,6 +1142,14 @@ class UIManager {
               <input id="set-perf" type="checkbox" ${this.settings.showPerfPanel ? 'checked' : ''} />
             </label>
             <label style="display: flex; justify-content: space-between; align-items: center;">
+              <span>Controls Mode</span>
+              <select id="set-ctrl-mode" style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; padding:4px 8px; border-radius:6px;">
+                <option value="auto" ${!this.settings.controlMode || this.settings.controlMode === 'auto' ? 'selected' : ''}>Auto Detect</option>
+                <option value="mobile" ${this.settings.controlMode === 'mobile' ? 'selected' : ''}>Mobile Touch Joystick</option>
+                <option value="desktop" ${this.settings.controlMode === 'desktop' ? 'selected' : ''}>Desktop KB + Mouse</option>
+              </select>
+            </label>
+            <label style="display: flex; justify-content: space-between; align-items: center;">
               <span>Graphics Quality Preset</span>
               <select id="set-preset" style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; padding:4px 8px; border-radius:6px;">
                 <option value="low" ${this.settings.graphicsPreset === 'low' ? 'selected' : ''}>Low (Battery / Integrated)</option>
@@ -1144,6 +1210,11 @@ class UIManager {
     document.getElementById('set-perf')?.addEventListener('change', (e) => {
       this.settings.showPerfPanel = (e.target as HTMLInputElement).checked;
       saveSettings(this.settings);
+    });
+    document.getElementById('set-ctrl-mode')?.addEventListener('change', (e) => {
+      this.settings.controlMode = (e.target as HTMLSelectElement).value as 'auto' | 'mobile' | 'desktop';
+      saveSettings(this.settings);
+      this.applyControlMode();
     });
     document.getElementById('set-preset')?.addEventListener('change', (e) => {
       const val = (e.target as HTMLSelectElement).value as 'low' | 'medium' | 'high';

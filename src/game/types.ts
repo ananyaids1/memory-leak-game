@@ -74,18 +74,21 @@ export interface ContradictionRule {
 }
 
 export type GraphicsPreset = 'low' | 'medium' | 'high';
+export type ControlMode = 'auto' | 'mobile' | 'desktop';
 
 export interface GameSettings {
   masterVolume: number; // 0..1
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
   voiceVolume: number; // 0..1
+  narrationVolume: number; // 0..1
   muted: boolean;
   ambientEnabled: boolean;
   sfxEnabled: boolean;
   showPerfPanel: boolean;
   highQuality: boolean;
   graphicsPreset: GraphicsPreset;
+  controlMode: ControlMode;
   useOllamaDev: boolean;
   ollamaModel: string;
 }

@@ -5,12 +5,14 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.45,
   sfxVolume: 0.75,
   voiceVolume: 0.95,
+  narrationVolume: 1.0,
   muted: false,
   ambientEnabled: true,
   sfxEnabled: true,
   showPerfPanel: false,
   highQuality: true,
   graphicsPreset: 'medium',
+  controlMode: 'auto',
   useOllamaDev: false,
   ollamaModel: 'llama3.2'
 };
