@@ -1,21 +1,39 @@
 {
   "name": "memory-leak-game",
   "version": "1.0.0",
-  "description": "MEMORY LEAK: THE FRACTURED MIND — A cinematic psychological mystery & investigative adventure built with Phaser 3, TypeScript, and Vite.",
+  "description": "MEMORY LEAK: THE LAST 11 MINUTES — A 3D Bengaluru 2042 open-world detective thriller built with Three.js, TypeScript, and Vite.",
+  "main": "electron/main.cjs",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types tests/engine.test.ts"
+    "test": "node --experimental-strip-types tests/engine.test.ts",
+    "dist:exe": "npm run build && electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.memoryleak.bengaluru2042",
+    "productName": "MEMORY LEAK",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": "portable"
+    }
   },
   "dependencies": {
-    "@types/three": "^0.187.0",
     "phaser": "^3.87.0",
-    "three": "^0.187.0"
+    "three": "^0.183.2"
   },
   "devDependencies": {
+    "@types/three": "^0.183.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
   }
