@@ -92,8 +92,8 @@ class CinematicAudioEngine {
           : Math.max(0, Math.min(1, settings.masterVolume * settings.musicVolume));
     }
     if (this.currentVoice) {
-      this.currentVoice.volume =
-        settings.muted ? 0 : Math.max(0, Math.min(1, settings.masterVolume * (settings.voiceVolume ?? 0.95)));
+      const nv = this.settings.narrationVolume ?? this.settings.voiceVolume ?? 0.95;
+      this.currentVoice.volume = settings.muted ? 0 : Math.max(0, Math.min(1, settings.masterVolume * nv));
     }
   }
 
@@ -200,10 +200,11 @@ class CinematicAudioEngine {
     }
 
     const audio = new Audio(`./voices/${voiceId}.mp3`);
+    const nv = this.settings?.narrationVolume ?? this.settings?.voiceVolume ?? 0.95;
     const vol =
       !this.settings || this.settings.muted
         ? 0
-        : Math.max(0, Math.min(1, this.settings.masterVolume * (this.settings.voiceVolume ?? 0.95)));
+        : Math.max(0, Math.min(1, this.settings.masterVolume * nv));
     audio.volume = vol;
     this.currentVoice = audio;
 
@@ -215,7 +216,8 @@ class CinematicAudioEngine {
         this.currentVoice = null;
         this.activeVoiceId = null;
       }
-      onEnded();
+      // Subtle 350ms natural pause after full sentence completes so nothing cuts off
+      window.setTimeout(onEnded, 350);
     };
 
     audio.addEventListener('ended', finishOnce);

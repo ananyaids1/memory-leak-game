@@ -183,11 +183,11 @@ class UIManager {
     let idx = 0;
 
     const lines = [
-      { id: 'intro_dark_1', tag: 'SIGNAL // 00:00', text: 'Every city hides a secret.', sfx: 'hum' },
-      { id: 'intro_dark_2', tag: 'MEMORY TRACE // 23:31', text: 'Every memory hides a lie.', sfx: 'hum' },
-      { id: 'intro_dark_3', tag: 'CCTV STATIC // CORRUPTED', text: 'Eleven minutes... Eleven minutes were erased.', sfx: 'glitch' },
-      { id: 'intro_dark_4', tag: 'BENGALURU — 2042', text: 'But someone remembers.', sfx: 'piano' },
-      { id: 'intro_dark_5', tag: 'MEMORY LEAK', text: 'Are you ready to discover what really happened?', sfx: 'piano' }
+      { id: 'intro_dark_1', tag: 'BENGALURU // 2042', text: 'Every city hides a secret.', sfx: 'piano' },
+      { id: 'intro_dark_2', tag: 'MEMORY TRACE // 23:31', text: 'Every memory hides a lie.', sfx: 'piano' },
+      { id: 'intro_dark_3', tag: 'CCTV FEED // CORRUPTED', text: 'Eleven minutes... Eleven minutes were erased.', sfx: 'glitch' },
+      { id: 'intro_dark_4', tag: 'THE LAST 11 MINUTES', text: 'But someone remembers.', sfx: 'piano' },
+      { id: 'intro_dark_5', tag: 'THE FRACTURED MIND', text: 'Are you ready to discover what really happened?', sfx: 'piano' }
     ];
 
     const finish = () => {
@@ -205,18 +205,20 @@ class UIManager {
         return;
       }
       this.root.innerHTML = `
-        <div class="modal-backdrop ui-interactive" style="background: linear-gradient(180deg, rgba(8,12,22,0.28) 0%, rgba(6,8,14,0.84) 100%); backdrop-filter: blur(2px);">
-          <div class="modal-panel" style="max-width: 720px; padding: 36px 28px; text-align: center; border-color: rgba(245,158,11,0.55); background: rgba(12,15,24,0.78);">
-            <div class="badge badge-amber" style="margin-bottom: 12px; letter-spacing: 0.18em;">${cur.tag}</div>
-            <h1 class="title-logo" style="font-size: clamp(28px, 4vw, 46px); margin: 4px 0 8px;">MEMORY LEAK</h1>
-            <p style="font-size: clamp(18px, 2.5vw, 24px); color: #f8fafc; line-height: 1.5; min-height: 68px; margin: 12px 0 26px; font-weight: 600;">
+        <div class="sf-intro-wrap ui-interactive">
+          <div class="sf-smoke"></div>
+          <div style="position: relative; z-index: 2; max-width: 760px; text-align: center;">
+            <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.tag}</div>
+            <h1 class="sf-metallic-title">MEMORY LEAK</h1>
+            <div style="font-size: 13px; letter-spacing: 0.34em; color: #f59e0b; margin: 4px 0 18px;">THE FRACTURED MIND</div>
+            <p style="font-size: clamp(18px, 2.5vw, 24px); color: #fef3c7; line-height: 1.5; min-height: 60px; margin: 0 0 24px; font-weight: 600; text-shadow: 0 2px 12px rgba(0,0,0,0.9);">
               "${this.escape(cur.text)}"
             </p>
             <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
               ${
                 idx === 0
                   ? `<button id="btn-boot-play" class="btn btn-primary" type="button">Begin Narration</button>`
-                  : `<button id="btn-boot-next" class="btn btn-primary" type="button">${idx < lines.length - 1 ? 'Next' : 'Enter Title'}</button>`
+                  : `<button id="btn-boot-next" class="btn btn-primary" type="button">${idx < lines.length - 1 ? 'Next' : 'Enter Menu'}</button>`
               }
               <button id="btn-boot-skip" class="btn" type="button">Skip Intro</button>
             </div>
@@ -226,8 +228,7 @@ class UIManager {
 
       const playCur = () => {
         if (cur.sfx === 'glitch') audioEngine.playStaticGlitch();
-        else if (cur.sfx === 'piano') audioEngine.playMysteryPianoNote(261.63);
-        else audioEngine.playMysteryPianoNote(196.0);
+        else audioEngine.playMysteryPianoNote(220 + idx * 22);
 
         audioEngine.playVoice(
           cur.id,
@@ -249,6 +250,7 @@ class UIManager {
 
       document.getElementById('btn-boot-play')?.addEventListener('click', () => {
         audioEngine.init(this.settings);
+        audioEngine.playMusic('Title');
         playCur();
       });
       document.getElementById('btn-boot-next')?.addEventListener('click', () => {
@@ -291,17 +293,17 @@ class UIManager {
         <div class="title-menu-list">
           ${
             hasSave
-              ? `<button id="btn-continue" class="menu-item-btn primary">Continue</button>`
+              ? `<button id="btn-continue" class="menu-item-btn primary">PLAY (Continue)</button>`
               : ''
           }
-          <button id="btn-new-game" class="menu-item-btn ${hasSave ? '' : 'primary'}">New Investigation</button>
+          <button id="btn-new-game" class="menu-item-btn ${hasSave ? '' : 'primary'}">${hasSave ? 'New Investigation' : 'PLAY'}</button>
+          <button id="btn-title-story" class="menu-item-btn">Story & Missions</button>
+          <button id="btn-title-settings" class="menu-item-btn">Settings & Sound</button>
           <button id="btn-title-replay-intro" class="menu-item-btn">Replay Intro</button>
-          <button id="btn-title-controls" class="menu-item-btn">Controls & Guide</button>
-          <button id="btn-title-settings" class="menu-item-btn">Settings</button>
-          <button id="btn-title-credits" class="menu-item-btn">Credits</button>
+          <button id="btn-title-controls" class="menu-item-btn">Controls & Credits</button>
         </div>
-        <div style="margin-top: 24px; font-size: 11px; color: #cbd5e1; font-family: var(--font-mono);">
-          WASD: Move • Shift: Sprint • C: Crouch • E: Interact • M: Map • Tab: Journal • Esc: Pause
+        <div style="margin-top: 22px; font-size: 11px; color: #cbd5e1; font-family: var(--font-mono);">
+          WASD / Joystick: Move • Shift: Sprint • C: Crouch • E: Interact • M: Map • Tab: Journal
         </div>
       </div>
     `;
@@ -325,8 +327,15 @@ class UIManager {
       this.worldCallbacks?.onContinueGame();
     });
 
+    document.getElementById('btn-title-story')?.addEventListener('click', () => {
+      audioEngine.init(this.settings);
+      audioEngine.playUiClick();
+      this.showTitleSubModal('story');
+    });
+
     document.getElementById('btn-title-replay-intro')?.addEventListener('click', () => {
       audioEngine.init(this.settings);
+      audioEngine.resetNarrationHistory();
       audioEngine.playUiClick();
       this.showBootIntro(() => this.showTitleScreen());
     });
@@ -342,37 +351,29 @@ class UIManager {
       audioEngine.playUiClick();
       this.showTitleSubModal('settings');
     });
-
-    document.getElementById('btn-title-credits')?.addEventListener('click', () => {
-      audioEngine.init(this.settings);
-      audioEngine.playUiClick();
-      this.showTitleSubModal('credits');
-    });
   }
 
-  private showTitleSubModal(kind: 'controls' | 'settings' | 'credits'): void {
+  private showTitleSubModal(kind: 'controls' | 'settings' | 'story'): void {
     if (!this.root) return;
-    if (kind === 'credits') {
+    if (kind === 'story') {
       this.root.innerHTML = `
         <div class="modal-backdrop ui-interactive">
-          <div class="modal-panel" style="max-width: 620px;">
+          <div class="modal-panel" style="max-width: 720px;">
             <div class="modal-header">
-              <h2 class="modal-title">Credits & Attributions</h2>
+              <h2 class="modal-title">Story & 6 Investigation Missions</h2>
               <button id="btn-back-title" class="btn" type="button">Back</button>
             </div>
             <div class="modal-body">
-              <div class="card" style="margin-bottom: 10px;">
-                <div class="card-title">MEMORY LEAK: THE FRACTURED MIND (Bengaluru 2042)</div>
-                <p class="card-sub">3D Open-World Psychological Mystery built with Three.js, TypeScript, Vite & Electron.</p>
-              </div>
-              <div class="card">
-                <div class="card-title">Open-Source & CC0 Assets</div>
-                <p class="card-sub">
-                  • Three.js (MIT License)<br/>
-                  • Soldier.glb & Xbot.glb (Adobe Mixamo via Three.js Examples)<br/>
-                  • Dark Sci-Fi Audio Pack by srg774 (CC0 1.0 Public Domain)<br/>
-                  • English & Indian-English Neural Voices generated locally via edge-tts
-                </p>
+              <p class="card-sub" style="margin-bottom: 12px;">
+                Investigative journalist <strong>Aanya Rao</strong> vanished in Indiranagar, Bengaluru (2042). Eleven minutes of CCTV footage (23:31–23:42) were erased.
+              </p>
+              <div class="grid-2">
+                <div class="card"><div class="card-title">1. The Last Signal</div><p class="card-sub">Kaveri Apartments: Vikram & DVR log.</p></div>
+                <div class="card"><div class="card-title">2. Rain Never Forgets</div><p class="card-sub">Ganesh Tea Stall: Witness Kabir.</p></div>
+                <div class="card"><div class="card-title">3. The Silent Platform</div><p class="card-sub">Indiranagar Metro: Aria & SIM Card.</p></div>
+                <div class="card"><div class="card-title">4. The Rider's Memory</div><p class="card-sub">12th Main Alley: Parcel Receipt #409.</p></div>
+                <div class="card"><div class="card-title">5. The Memory Corporation</div><p class="card-sub">Veridian Office & St. Martha's Hospital.</p></div>
+                <div class="card"><div class="card-title">6. The Eleventh Minute</div><p class="card-sub">Central Case Table: Final Verdict.</p></div>
               </div>
             </div>
           </div>
