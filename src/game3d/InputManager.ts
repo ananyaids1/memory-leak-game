@@ -14,8 +14,9 @@ export class InputManager {
   public yaw = 0;
   public pitch = 0.42;
   public distance = 8.5;
-  public touchMove = { x: 0, y: 0, sprint: false, crouch: false };
+  public touchMove = { x: 0, y: 0, sprint: false, crouch: false, jump: false };
   private crouchToggled = false;
+  private jumpQueued = false;
 
   private cameraPointerId: number | null = null;
   private lastMouseX = 0;
@@ -75,6 +76,11 @@ export class InputManager {
       this.crouchToggled = !this.crouchToggled;
       return;
     }
+    if (e.code === 'Space' && !e.repeat) {
+      e.preventDefault();
+      this.jumpQueued = true;
+      return;
+    }
 
     this.keysDown.add(e.code);
   };
@@ -117,9 +123,10 @@ export class InputManager {
     this.distance = Math.max(4.5, Math.min(15, this.distance + e.deltaY * 0.005));
   };
 
-  public getMovementVector(): { x: number; z: number; sprinting: boolean; crouching: boolean } {
+  public getMovementVector(): { x: number; z: number; sprinting: boolean; crouching: boolean; jump: boolean } {
     if (this.isModalOpenFn()) {
-      return { x: 0, z: 0, sprinting: false, crouching: false };
+      this.jumpQueued = false;
+      return { x: 0, z: 0, sprinting: false, crouching: false, jump: false };
     }
 
     let x = this.touchMove.x;
@@ -133,8 +140,11 @@ export class InputManager {
     const sprinting =
       this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight') || this.touchMove.sprint;
     const crouching = this.crouchToggled || this.touchMove.crouch;
+    const jump = this.jumpQueued || this.touchMove.jump;
+    this.jumpQueued = false;
+    this.touchMove.jump = false;
 
-    return { x, z, sprinting: sprinting && !crouching, crouching };
+    return { x, z, sprinting: sprinting && !crouching, crouching, jump };
   }
 
   public dispose(): void {

@@ -58,6 +58,8 @@ export class World3D {
 
   private playerChar: LoadedCharacter | null = null;
   private playerPos = new THREE.Vector3(0, 0, 4.2);
+  private playerVelY = 0;
+  private isGrounded = true;
   private playerYaw = Math.PI;
   private playerLight: THREE.PointLight;
 
@@ -208,8 +210,8 @@ export class World3D {
         uiManager.showFacilityHUD();
       },
       onInteract: () => this.handleInteract(),
-      onTouchMove: (x, y, sprint, crouch = false) => {
-        this.input.touchMove = { x, y, sprint, crouch };
+      onTouchMove: (x, y, sprint, crouch = false, jump = false) => {
+        this.input.touchMove = { x, y, sprint, crouch, jump };
       },
       onFastTravel: (x, z) => {
         this.playerPos.set(x, 0, z);
@@ -232,6 +234,7 @@ export class World3D {
     uiManager.showLoadingScreen('Loading Bengaluru 2042 Street & Characters...');
 
     await Promise.all([
+      this.preloadModel('./models/readyplayer.me.glb'),
       this.preloadModel('./models/Soldier.glb'),
       this.preloadModel('./models/Xbot.glb')
     ]);
@@ -291,8 +294,8 @@ export class World3D {
     crimsonBack.position.set(-3.5, 2.6, -4.5);
     this.introGroup.add(crimsonBack);
 
-    // Warrior / Investigator silhouette on the dais
-    this.introWarrior = this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, 1.15, 'Idle');
+    // Realistic Human Detective / Warrior silhouette on the dais
+    this.introWarrior = this.createHumanDetectiveInstance(1.12);
     this.introWarrior.root.position.set(0, 0.35, 0);
     this.introWarrior.root.rotation.y = Math.PI;
     this.introGroup.add(this.introWarrior.root);
@@ -405,17 +408,60 @@ export class World3D {
     char.currentAction = targetName;
   }
 
+  private createHumanDetectiveInstance(scale = 1.0): LoadedCharacter {
+    const rpmGltf = this.gltfCache.get('./models/readyplayer.me.glb');
+    const soldierGltf = this.gltfCache.get('./models/Soldier.glb');
+    if (rpmGltf && soldierGltf) {
+      const root = new THREE.Group();
+      const cloned = SkeletonUtils.clone(rpmGltf.scene) as THREE.Group;
+      cloned.scale.setScalar(scale);
+      cloned.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          // Style outfit into dark leather detective jacket & dark denim while preserving face/skin/hair
+          if (mesh.material && /outfit|top|shirt|jacket|bottom|pants/i.test(mesh.name)) {
+            const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+            mat.color.lerp(new THREE.Color(0x18181b), 0.72);
+            mat.roughness = 0.65;
+            mesh.material = mat;
+          }
+        }
+      });
+      root.add(cloned);
+
+      // Retarget Soldier.glb Mixamo Idle/Walk/Run quaternion tracks onto ReadyPlayerMe skeleton
+      const mixer = new THREE.AnimationMixer(cloned);
+      const actions: Record<string, THREE.AnimationAction> = {};
+      for (const clip of soldierGltf.animations) {
+        const tracks = clip.tracks
+          .filter((t) => !t.name.endsWith('.position'))
+          .map((t) => {
+            const c = t.clone();
+            c.name = c.name.replace(/^mixamorig:/, '');
+            return c;
+          });
+        const retargeted = new THREE.AnimationClip(clip.name, clip.duration, tracks);
+        actions[clip.name] = mixer.clipAction(retargeted);
+      }
+      if (actions.Idle) actions.Idle.play();
+      return { root, mixer, actions, currentAction: 'Idle' };
+    }
+    return this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, scale, 'Idle');
+  }
+
   private spawnPlayer(): void {
     if (this.playerChar) {
-      this.scene.remove(this.playerChar.root);
+      this.gameplayGroup.remove(this.playerChar.root);
     }
-    this.playerChar = this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, 1.0, 'Idle');
-    // Distinct investigator shoulder bag
+    this.playerChar = this.createHumanDetectiveInstance(1.0);
+    // Subtle detective watch / satchel detail
     const bag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.34, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.7 })
+      new THREE.BoxGeometry(0.16, 0.3, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.75 })
     );
-    bag.position.set(-0.28, 1.05, 0.05);
+    bag.position.set(-0.26, 0.98, 0.04);
     this.playerChar.root.add(bag);
     this.playerChar.root.position.copy(this.playerPos);
     this.gameplayGroup.add(this.playerChar.root);
@@ -830,9 +876,24 @@ export class World3D {
     }
     uiManager.updateStamina(Math.round(this.stamina));
 
+    if (move.jump && this.isGrounded && !move.crouching) {
+      this.playerVelY = 6.2;
+      this.isGrounded = false;
+    }
+    if (!this.isGrounded) {
+      this.playerVelY -= 18.0 * dt;
+      this.playerPos.y += this.playerVelY * dt;
+      if (this.playerPos.y <= 0) {
+        this.playerPos.y = 0;
+        this.playerVelY = 0;
+        this.isGrounded = true;
+      }
+    }
+
     if (this.playerChar) {
       const targetScaleY = move.crouching ? 0.78 : 1.0;
       this.playerChar.root.scale.y += (targetScaleY - this.playerChar.root.scale.y) * Math.min(1, dt * 10);
+      this.playerChar.root.position.y = this.playerPos.y;
     }
 
     if (len > 0 && this.playerChar) {
@@ -902,12 +963,18 @@ export class World3D {
       const dist = this.input.distance;
       const horiz = dist * Math.cos(this.input.pitch);
       const vert = dist * Math.sin(this.input.pitch);
-      this.camTargetPos.set(
-        this.playerPos.x + Math.sin(this.input.yaw) * horiz,
-        this.playerPos.y + vert + 1.2,
-        this.playerPos.z + Math.cos(this.input.yaw) * horiz
-      );
-      this.camLookAt.set(this.playerPos.x, 1.3, this.playerPos.z);
+      // Over-the-shoulder offset + camera wall-clamp
+      const rightOffset = new THREE.Vector3(Math.cos(this.input.yaw), 0, -Math.sin(this.input.yaw)).multiplyScalar(0.55);
+      this.camTargetPos
+        .set(
+          this.playerPos.x + Math.sin(this.input.yaw) * horiz,
+          this.playerPos.y + vert + 1.25,
+          this.playerPos.z + Math.cos(this.input.yaw) * horiz
+        )
+        .add(rightOffset);
+      this.camTargetPos.x = Math.max(-32.2, Math.min(32.2, this.camTargetPos.x));
+      this.camTargetPos.z = Math.max(-18.6, Math.min(18.6, this.camTargetPos.z));
+      this.camLookAt.set(this.playerPos.x + rightOffset.x * 0.4, this.playerPos.y + 1.38, this.playerPos.z + rightOffset.z * 0.4);
     }
 
     this.camera.position.lerp(this.camTargetPos, Math.min(1, dt * 8));

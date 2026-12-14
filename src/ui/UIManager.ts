@@ -24,7 +24,7 @@ interface WorldCallbacks {
   onReturnTitle: () => void;
   onRestartChapter: () => void;
   onInteract: () => void;
-  onTouchMove: (x: number, y: number, sprint: boolean, crouch?: boolean) => void;
+  onTouchMove: (x: number, y: number, sprint: boolean, crouch?: boolean, jump?: boolean) => void;
   onSetDialogueShot: (shot: 'ots_witness' | 'ots_investigator' | 'closeup_witness') => void;
   onSetIntroScene: (stageIdx: number) => void;
   onFastTravel: (x: number, z: number) => void;
@@ -794,6 +794,7 @@ class UIManager {
           <div id="joystick-knob" class="joystick-knob"></div>
         </div>
         <div class="touch-action-group">
+          <button id="touch-jump" class="touch-action-btn" type="button">JUMP</button>
           <button id="touch-crouch" class="touch-action-btn" type="button">CROUCH</button>
           <button id="touch-sprint" class="touch-action-btn" type="button">RUN</button>
           <button id="touch-interact" class="touch-action-btn" type="button">INTERACT</button>
@@ -1356,6 +1357,10 @@ class UIManager {
       sprintBtn.classList.toggle('active', touchSprint);
       crouchBtn?.classList.toggle('active', touchCrouch);
       this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint, touchCrouch);
+    });
+    document.getElementById('touch-jump')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint, touchCrouch, true);
     });
     document.getElementById('touch-interact')?.addEventListener('click', (e) => {
       e.stopPropagation();
