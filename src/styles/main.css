@@ -37,6 +37,8 @@ body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -786,9 +788,105 @@ body.mobile-controls .interact-prompt {
 }
 
 .touch-action-group {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 8px;
   pointer-events: auto;
+  justify-items: end;
+}
+
+@media (max-width: 600px) {
+  .sf-intro-wrap {
+    padding: 18px 14px max(24px, env(safe-area-inset-bottom));
+  }
+  .sf-metallic-title {
+    font-size: clamp(26px, 8.5vw, 40px);
+    letter-spacing: 0.12em;
+  }
+  .title-screen-wrap {
+    justify-content: flex-end;
+    padding: 18px 16px max(26px, env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(9, 7, 7, 0.25) 0%, rgba(12, 9, 8, 0.88) 55%, rgba(6, 5, 5, 0.96) 100%);
+  }
+  .title-logo {
+    font-size: clamp(28px, 8.5vw, 42px);
+    letter-spacing: 0.12em;
+  }
+  .title-tagline {
+    font-size: 13px;
+    margin-bottom: 14px;
+  }
+  .title-menu-list {
+    width: 100%;
+    max-width: 340px;
+  }
+  .menu-item-btn {
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+  .joystick-base {
+    width: 96px;
+    height: 96px;
+  }
+  .joystick-knob {
+    width: 38px;
+    height: 38px;
+  }
+  .touch-action-btn {
+    padding: 11px 13px;
+    font-size: 11px;
+  }
+  .hud-top {
+    top: max(8px, env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    gap: 5px;
+  }
+  .hud-card {
+    padding: 5px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .hud-title {
+    font-size: 10px;
+  }
+  .hud-stat {
+    font-size: 10px;
+  }
+  .minimap-wrap,
+  body.mobile-controls .minimap-wrap {
+    top: 122px;
+    right: 8px;
+  }
+  .minimap-ring,
+  .minimap-ring canvas,
+  body.mobile-controls .minimap-ring,
+  body.mobile-controls .minimap-ring canvas {
+    width: 76px;
+    height: 76px;
+  }
+  .interact-prompt,
+  body.mobile-controls .interact-prompt {
+    bottom: 142px;
+    max-width: 90vw;
+    text-align: center;
+    font-size: 11px;
+    padding: 7px 12px;
+  }
+  .modal-card {
+    width: 95vw;
+    max-height: 88dvh;
+  }
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: 12px 14px;
+  }
+  .perf-panel {
+    width: calc(100vw - 20px);
+    right: 10px;
+    top: 110px;
+  }
 }
 
 .touch-action-btn {
