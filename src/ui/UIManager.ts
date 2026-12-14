@@ -617,14 +617,12 @@ class UIManager {
   private renderTouchControlsHtml(): string {
     return `
       <div class="touch-controls">
-        <div class="dpad">
-          <div></div><button class="touch-btn" data-dir="up">▲</button><div></div>
-          <button class="touch-btn" data-dir="left">◀</button><div></div><button class="touch-btn" data-dir="right">▶</button>
-          <div></div><button class="touch-btn" data-dir="down">▼</button><div></div>
+        <div id="joystick-base" class="joystick-base" aria-label="Move Joystick">
+          <div id="joystick-knob" class="joystick-knob"></div>
         </div>
         <div class="touch-action-group">
-          <button id="touch-sprint" class="touch-action-btn">RUN</button>
-          <button id="touch-interact" class="touch-action-btn">INTERACT</button>
+          <button id="touch-sprint" class="touch-action-btn" type="button">RUN</button>
+          <button id="touch-interact" class="touch-action-btn" type="button">INTERACT</button>
         </div>
       </div>
     `;
@@ -1096,21 +1094,65 @@ class UIManager {
       this.renderFacility();
     });
 
-    // Touch D-Pad
-    const dirMap: Record<string, [number, number]> = {
-      up: [0, -1],
-      down: [0, 1],
-      left: [-1, 0],
-      right: [1, 0]
+    // Virtual Analog Joystick & Touch Buttons
+    const joyBase = document.getElementById('joystick-base');
+    const joyKnob = document.getElementById('joystick-knob');
+    const sprintBtn = document.getElementById('touch-sprint');
+    let touchSprint = false;
+    let joyPointerId: number | null = null;
+    let joyVec = { x: 0, y: 0 };
+
+    const updateJoystick = (clientX: number, clientY: number) => {
+      if (!joyBase || !joyKnob) return;
+      const rect = joyBase.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.36;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyVec = { x: dx / maxR, y: dy / maxR };
+      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint);
     };
-    document.querySelectorAll<HTMLElement>('[data-dir]').forEach((btn) => {
-      const dir = btn.dataset.dir!;
-      const [dx, dy] = dirMap[dir] || [0, 0];
-      btn.addEventListener('pointerdown', () => this.worldCallbacks?.onTouchMove(dx, dy, false));
-      btn.addEventListener('pointerup', () => this.worldCallbacks?.onTouchMove(0, 0, false));
-      btn.addEventListener('pointerleave', () => this.worldCallbacks?.onTouchMove(0, 0, false));
+
+    const resetJoystick = () => {
+      joyPointerId = null;
+      joyVec = { x: 0, y: 0 };
+      if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
+      this.worldCallbacks?.onTouchMove(0, 0, touchSprint);
+    };
+
+    joyBase?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      joyPointerId = e.pointerId;
+      joyBase.setPointerCapture(e.pointerId);
+      updateJoystick(e.clientX, e.clientY);
     });
-    document.getElementById('touch-interact')?.addEventListener('click', () => {
+    joyBase?.addEventListener('pointermove', (e) => {
+      if (joyPointerId !== e.pointerId) return;
+      e.stopPropagation();
+      updateJoystick(e.clientX, e.clientY);
+    });
+    joyBase?.addEventListener('pointerup', (e) => {
+      if (joyPointerId !== e.pointerId) return;
+      e.stopPropagation();
+      resetJoystick();
+    });
+    joyBase?.addEventListener('pointercancel', () => resetJoystick());
+
+    sprintBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      touchSprint = !touchSprint;
+      sprintBtn.classList.toggle('active', touchSprint);
+      this.worldCallbacks?.onTouchMove(joyVec.x, joyVec.y, touchSprint);
+    });
+    document.getElementById('touch-interact')?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.worldCallbacks?.onInteract();
     });
 

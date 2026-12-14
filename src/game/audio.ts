@@ -170,7 +170,7 @@ class CinematicAudioEngine {
       return;
     }
 
-    const audio = new Audio(`./voices/${voiceId}.wav`);
+    const audio = new Audio(`./voices/${voiceId}.mp3`);
     const vol =
       !this.settings || this.settings.muted
         ? 0
