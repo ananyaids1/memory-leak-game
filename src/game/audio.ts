@@ -11,6 +11,8 @@ class CinematicAudioEngine {
   private currentAudio: HTMLAudioElement | null = null;
   private currentVoice: HTMLAudioElement | null = null;
   private activeVoiceId: string | null = null;
+  private voiceState: 'idle' | 'loading' | 'playing' | 'completed' = 'idle';
+  private voiceGen = 0;
   private playedOnceIds = new Set<string>();
   private lastPlayedAt = new Map<string, number>();
   private voiceQueue: Array<{ voiceId: string; text: string; onStart?: () => void; onDone?: () => void }> = [];
@@ -206,6 +208,31 @@ class CinematicAudioEngine {
     this.lastPlayedAt.clear();
   }
 
+  public getVoiceState(): 'idle' | 'loading' | 'playing' | 'completed' {
+    return this.voiceState;
+  }
+
+  private stopCurrentVoiceOnly(): void {
+    this.voiceGen += 1;
+    if (this.voiceFallbackTimer) {
+      window.clearTimeout(this.voiceFallbackTimer);
+      this.voiceFallbackTimer = null;
+    }
+    this.activeVoiceId = null;
+    if (this.currentVoice) {
+      this.currentVoice.pause();
+      this.currentVoice.src = '';
+      this.currentVoice = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   public playVoice(
     voiceId: string,
     fallbackText: string,
@@ -229,12 +256,16 @@ class CinematicAudioEngine {
       return;
     }
 
-    this.stopVoice();
+    // Stop only the currently playing clip — NEVER wipe this.voiceQueue here
+    this.stopCurrentVoiceOnly();
+    const myGen = this.voiceGen;
     this.activeVoiceId = voiceId;
+    this.voiceState = 'loading';
     this.playedOnceIds.add(voiceId);
     this.lastPlayedAt.set(voiceId, now);
 
     if (typeof window === 'undefined') {
+      this.voiceState = 'completed';
       onEnded();
       return;
     }
@@ -250,22 +281,33 @@ class CinematicAudioEngine {
 
     let finished = false;
     const finishOnce = () => {
-      if (finished) return;
+      if (finished || myGen !== this.voiceGen) return;
       finished = true;
+      this.voiceState = 'completed';
       if (this.currentVoice === audio) {
         this.currentVoice = null;
         this.activeVoiceId = null;
       }
       // Subtle 350ms natural pause after full sentence completes so nothing cuts off
-      window.setTimeout(onEnded, 350);
+      window.setTimeout(() => {
+        if (myGen !== this.voiceGen) return;
+        onEnded();
+      }, 350);
     };
 
+    audio.addEventListener('playing', () => {
+      if (myGen === this.voiceGen) {
+        this.voiceState = 'playing';
+      }
+    });
     audio.addEventListener('ended', finishOnce);
     audio.addEventListener('error', () => {
+      if (finished || myGen !== this.voiceGen) return;
       this.playSpeechSynthesisFallback(fallbackText, speakerKind, finishOnce);
     });
 
     audio.play().catch(() => {
+      if (finished || myGen !== this.voiceGen) return;
       this.playSpeechSynthesisFallback(fallbackText, speakerKind, finishOnce);
     });
   }
@@ -308,26 +350,28 @@ class CinematicAudioEngine {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'en-GB';
-        // Strictly select a deep male English voice — never fall back to a female voice
         const voices = window.speechSynthesis.getVoices();
         const maleVoice = voices.find((v) =>
           /ryan|david|mark|daniel|guy|george|male/i.test(v.name) && /en/i.test(v.lang)
         );
-        if (maleVoice) utter.voice = maleVoice;
-        utter.pitch = 0.72;
-        utter.rate = 0.85;
-        utter.volume = this.settings?.muted ? 0 : (this.settings?.narrationVolume ?? 0.95);
-        utter.onend = () => onEnded();
-        utter.onerror = () => onEnded();
-        window.speechSynthesis.speak(utter);
-        return;
+        // Only speak via speechSynthesis if a male English voice is available — never fall back to a female voice
+        if (maleVoice) {
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = maleVoice.lang || 'en-GB';
+          utter.voice = maleVoice;
+          utter.pitch = 0.72;
+          utter.rate = 0.85;
+          utter.volume = this.settings?.muted ? 0 : (this.settings?.narrationVolume ?? 0.95);
+          utter.onend = () => onEnded();
+          utter.onerror = () => onEnded();
+          window.speechSynthesis.speak(utter);
+          return;
+        }
       } catch {
         // Fall through to timer
       }
     }
-    const ms = Math.max(2600, Math.min(6000, text.length * 55));
+    const ms = Math.max(4000, Math.min(12000, text.length * 65));
     this.voiceFallbackTimer = window.setTimeout(onEnded, ms);
   }
 
@@ -352,23 +396,8 @@ class CinematicAudioEngine {
   public stopVoice(): void {
     this.isQueuePlaying = false;
     this.voiceQueue = [];
-    if (this.voiceFallbackTimer) {
-      window.clearTimeout(this.voiceFallbackTimer);
-      this.voiceFallbackTimer = null;
-    }
-    this.activeVoiceId = null;
-    if (this.currentVoice) {
-      this.currentVoice.pause();
-      this.currentVoice.src = '';
-      this.currentVoice = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
-      }
-    }
+    this.voiceState = 'idle';
+    this.stopCurrentVoiceOnly();
   }
 
   public playTone(freq: number, duration = 0.11, type: OscillatorType = 'sine', volume = 0.14): void {

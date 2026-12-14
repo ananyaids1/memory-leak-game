@@ -244,6 +244,7 @@ class UIManager {
         return;
       }
       clearFallbackTimer();
+      // Generous stall guard so normal MP3 playback drives slide transitions cleanly
       fallbackTimer = window.setTimeout(() => {
         if (finished || idx !== slideIndex) return;
         if (slideIndex + 1 < scenes.length) {
@@ -251,7 +252,7 @@ class UIManager {
         } else {
           finish();
         }
-      }, cur.durationMs + 2500);
+      }, cur.durationMs + 9000);
 
       this.worldCallbacks?.onSetIntroScene(idx);
       this.root.innerHTML = `
