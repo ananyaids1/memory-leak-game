@@ -12,6 +12,9 @@ class CinematicAudioEngine {
   private currentTrack: MusicTrackName | null = null;
   private currentAudio: HTMLAudioElement | null = null;
   private currentVoice: HTMLAudioElement | null = null;
+  private activeVoiceId: string | null = null;
+  private playedOnceIds = new Set<string>();
+  private lastPlayedAt = new Map<string, number>();
   private voiceFallbackTimer: number | null = null;
   private fadeInterval: number | null = null;
   private unlocked = false;
@@ -158,13 +161,39 @@ class CinematicAudioEngine {
     }, 45);
   }
 
+  public resetNarrationHistory(): void {
+    this.playedOnceIds.clear();
+    this.lastPlayedAt.clear();
+  }
+
   public playVoice(
     voiceId: string,
     fallbackText: string,
     speakerKind: 'witness' | 'investigator',
-    onEnded: () => void
+    onEnded: () => void,
+    options?: { once?: boolean; cooldownMs?: number }
   ): void {
+    const now = Date.now();
+    if (options?.once && this.playedOnceIds.has(voiceId)) {
+      onEnded();
+      return;
+    }
+    if (options?.cooldownMs) {
+      const prev = this.lastPlayedAt.get(voiceId) ?? 0;
+      if (now - prev < options.cooldownMs) {
+        onEnded();
+        return;
+      }
+    }
+    if (this.activeVoiceId === voiceId && this.currentVoice && !this.currentVoice.paused) {
+      return;
+    }
+
     this.stopVoice();
+    this.activeVoiceId = voiceId;
+    this.playedOnceIds.add(voiceId);
+    this.lastPlayedAt.set(voiceId, now);
+
     if (typeof window === 'undefined') {
       onEnded();
       return;
@@ -184,6 +213,7 @@ class CinematicAudioEngine {
       finished = true;
       if (this.currentVoice === audio) {
         this.currentVoice = null;
+        this.activeVoiceId = null;
       }
       onEnded();
     };
@@ -246,6 +276,7 @@ class CinematicAudioEngine {
       window.clearTimeout(this.voiceFallbackTimer);
       this.voiceFallbackTimer = null;
     }
+    this.activeVoiceId = null;
     if (this.currentVoice) {
       this.currentVoice.pause();
       this.currentVoice.src = '';

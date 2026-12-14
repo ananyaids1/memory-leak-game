@@ -205,10 +205,11 @@ class UIManager {
         return;
       }
       this.root.innerHTML = `
-        <div class="modal-backdrop ui-interactive" style="background: #030406;">
-          <div class="modal-panel" style="max-width: 700px; padding: 38px 28px; text-align: center; border-color: rgba(244,63,94,0.45); background: #07080c;">
-            <div class="badge badge-amber" style="margin-bottom: 14px; letter-spacing: 0.18em;">${cur.tag}</div>
-            <p style="font-size: clamp(20px, 3vw, 28px); color: #f8fafc; line-height: 1.5; min-height: 76px; margin: 14px 0 28px; font-weight: 600; letter-spacing: 0.04em;">
+        <div class="modal-backdrop ui-interactive" style="background: linear-gradient(180deg, rgba(8,12,22,0.28) 0%, rgba(6,8,14,0.84) 100%); backdrop-filter: blur(2px);">
+          <div class="modal-panel" style="max-width: 720px; padding: 36px 28px; text-align: center; border-color: rgba(245,158,11,0.55); background: rgba(12,15,24,0.78);">
+            <div class="badge badge-amber" style="margin-bottom: 12px; letter-spacing: 0.18em;">${cur.tag}</div>
+            <h1 class="title-logo" style="font-size: clamp(28px, 4vw, 46px); margin: 4px 0 8px;">MEMORY LEAK</h1>
+            <p style="font-size: clamp(18px, 2.5vw, 24px); color: #f8fafc; line-height: 1.5; min-height: 68px; margin: 12px 0 26px; font-weight: 600;">
               "${this.escape(cur.text)}"
             </p>
             <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
@@ -228,16 +229,22 @@ class UIManager {
         else if (cur.sfx === 'piano') audioEngine.playMysteryPianoNote(261.63);
         else audioEngine.playMysteryPianoNote(196.0);
 
-        audioEngine.playVoice(cur.id, cur.text, 'witness', () => {
-          if (finished) return;
-          if (idx < lines.length - 1) {
-            idx += 1;
-            renderIntroStep();
-            playCur();
-          } else {
-            setTimeout(finish, 600);
-          }
-        });
+        audioEngine.playVoice(
+          cur.id,
+          cur.text,
+          'witness',
+          () => {
+            if (finished) return;
+            if (idx < lines.length - 1) {
+              idx += 1;
+              renderIntroStep();
+              playCur();
+            } else {
+              setTimeout(finish, 500);
+            }
+          },
+          { once: true }
+        );
       };
 
       document.getElementById('btn-boot-play')?.addEventListener('click', () => {
@@ -301,6 +308,7 @@ class UIManager {
 
     document.getElementById('btn-new-game')?.addEventListener('click', () => {
       audioEngine.init(this.settings);
+      audioEngine.resetNarrationHistory();
       audioEngine.playUiClick();
       audioEngine.playMusic('Title');
       clearSavedGameState();
@@ -607,6 +615,7 @@ class UIManager {
   public openDialogue(witnessId: WitnessId, onClose: () => void): void {
     const w = this.state.witnesses[witnessId];
     if (!w) return;
+    const wasInterviewed = w.interviewed;
     recordWitnessInterview(this.state, witnessId);
 
     const rule = Object.values(this.state.contradictions).find((c) => c.witnessId === witnessId);
@@ -614,7 +623,17 @@ class UIManager {
 
     this.activeWitnessId = witnessId;
     this.isConfrontationScene = shouldConfront;
-    this.activeScript = shouldConfront ? w.confrontationScript : w.cinematicScript;
+    if (shouldConfront) {
+      this.activeScript = w.confrontationScript;
+    } else if (wasInterviewed) {
+      // Avoid repeating the entire 4-line conversation on re-interaction
+      const summaryLine = w.contradictionResolved
+        ? w.confrontationScript[w.confrontationScript.length - 1]
+        : w.cinematicScript[2] ?? w.cinematicScript[0];
+      this.activeScript = summaryLine ? [summaryLine] : w.cinematicScript;
+    } else {
+      this.activeScript = w.cinematicScript;
+    }
     this.activeLineIndex = 0;
     this.activeDialoguePaused = false;
     this.activeDialogueFinished = false;
@@ -623,7 +642,7 @@ class UIManager {
 
     if (shouldConfront) {
       confrontWitnessWithContradiction(this.state, witnessId);
-    } else {
+    } else if (!wasInterviewed) {
       for (const line of w.cinematicScript) {
         appendConversation(w, line.speaker, line.text, 'cinematic-voice');
       }
