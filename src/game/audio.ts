@@ -107,7 +107,12 @@ class CinematicAudioEngine {
 
   public startCinematicScore(): void {
     if (!this.ctx || this.scoreTimer !== null) return;
-    this.stopMusic();
+    if (this.currentAudio) {
+      this.currentAudio.pause();
+      this.currentAudio.src = '';
+      this.currentAudio = null;
+      this.currentTrack = null;
+    }
     this.scoreGain = this.ctx.createGain();
     const vol =
       !this.settings || this.settings.muted || !this.settings.ambientEnabled
