@@ -75,8 +75,9 @@ class UIManager {
     const mode = this.settings.controlMode ?? 'auto';
     const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    const hasTouch = (navigator.maxTouchPoints ?? 0) > 0;
-    const isMobile = mode === 'mobile' || (mode === 'auto' && (uaMobile || coarse || (hasTouch && window.innerWidth <= 1024)));
+    const hasTouch = 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
+    const narrow = window.innerWidth <= 960;
+    const isMobile = mode === 'mobile' || (mode === 'auto' && (uaMobile || coarse || hasTouch || narrow));
     document.body.classList.toggle('mobile-controls', isMobile);
   }
 
@@ -202,13 +203,13 @@ class UIManager {
       onDone();
     };
 
-    const startAudioQueue = () => {
+    const startAudioFromCurrent = () => {
       if (audioStarted || finished) return;
       audioStarted = true;
       audioEngine.init(this.settings);
       audioEngine.playMusic('Title');
       audioEngine.enqueueNarration(
-        scenes.map((s) => ({
+        scenes.slice(idx).map((s) => ({
           voiceId: s.id,
           text: s.text
         }))
@@ -227,7 +228,7 @@ class UIManager {
       this.worldCallbacks?.onSetIntroScene(idx);
 
       this.root.innerHTML = `
-        <div class="sf-intro-wrap ui-interactive">
+        <div id="sf-intro-tap" class="sf-intro-wrap ui-interactive">
           <div class="sf-smoke"></div>
           <div style="position: relative; z-index: 2; max-width: 780px; text-align: center;">
             <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.chapter}</div>
@@ -238,7 +239,7 @@ class UIManager {
             <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
               ${
                 !audioStarted
-                  ? `<button id="btn-boot-audio" class="btn btn-primary" type="button">Enable Narrator Audio</button>`
+                  ? `<button id="btn-boot-audio" class="btn btn-primary" type="button">Tap to Hear Voice</button>`
                   : ''
               }
               <button id="btn-boot-skip" class="btn" type="button">Skip Intro (${idx + 1}/${scenes.length})</button>
@@ -247,9 +248,12 @@ class UIManager {
         </div>
       `;
 
+      document.getElementById('sf-intro-tap')?.addEventListener('pointerdown', () => {
+        startAudioFromCurrent();
+      });
       document.getElementById('btn-boot-audio')?.addEventListener('click', (e) => {
         e.stopPropagation();
-        startAudioQueue();
+        startAudioFromCurrent();
       });
       document.getElementById('btn-boot-skip')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -717,6 +721,7 @@ class UIManager {
           </div>
           <button id="hud-btn-map" class="btn" type="button">Map [M]</button>
           <button id="hud-btn-journal" class="btn btn-primary" type="button">Journal [Tab]</button>
+          <button id="hud-btn-touch" class="btn" type="button">Pad</button>
           <button id="hud-btn-mute" class="btn" type="button">${this.settings.muted ? 'Unmute' : 'Mute'}</button>
           <button id="hud-btn-perf" class="btn" type="button">Perf [F3]</button>
           <button id="hud-btn-pause" class="btn" type="button">Pause [Esc]</button>
@@ -1264,6 +1269,13 @@ class UIManager {
     document.getElementById('hud-btn-journal')?.addEventListener('click', () => {
       audioEngine.playUiClick();
       this.toggleJournal();
+    });
+    document.getElementById('hud-btn-touch')?.addEventListener('click', () => {
+      audioEngine.playUiClick();
+      const isCurrentlyMobile = document.body.classList.contains('mobile-controls');
+      this.settings.controlMode = isCurrentlyMobile ? 'desktop' : 'mobile';
+      saveSettings(this.settings);
+      this.applyControlMode();
     });
     document.getElementById('hud-btn-mute')?.addEventListener('click', () => {
       this.settings.muted = !this.settings.muted;
