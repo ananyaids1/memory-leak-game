@@ -40,7 +40,6 @@ class CinematicAudioEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
-    this.startRainAmbience();
     this.updateSettings(settings);
   }
 
