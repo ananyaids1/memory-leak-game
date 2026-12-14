@@ -502,18 +502,44 @@ export function buildFacilityEnvironment(
     scene.add(sign);
   };
 
-  // Perimeter Skyline
-  addBlock(0, -19.8, 68, 5.5, 1, concreteMat);
-  addBlock(0, 19.8, 68, 5.5, 1, concreteMat);
-  addBlock(-33.5, 0, 1, 5.5, 40, concreteMat);
-  addBlock(33.5, 0, 1, 5.5, 40, concreteMat);
+  // Open Street Curbs + Distant Bengaluru Skyline (replaces boxy concrete walls)
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+  addBlock(0, -19.8, 68, 0.45, 0.8, curbMat);
+  addBlock(0, 19.8, 68, 0.45, 0.8, curbMat);
+  addBlock(-33.5, 0, 0.8, 0.45, 40, curbMat);
+  addBlock(33.5, 0, 0.8, 0.45, 40, curbMat);
 
-  // Mission 1: Kaveri Apartments + Balconies & Rooftop Tank
+  // Distant lit city skyline buildings beyond the street
+  const skylinePositions: Array<[number, number, number, number, number]> = [
+    [-28, -30, 11, 16, 9],
+    [-12, -32, 14, 22, 10],
+    [8, -31, 12, 18, 9],
+    [26, -30, 13, 24, 10],
+    [-26, 30, 12, 17, 9],
+    [0, 32, 15, 21, 10],
+    [25, 30, 12, 19, 9],
+    [-44, -6, 10, 18, 12],
+    [44, 4, 10, 20, 12]
+  ];
+  for (const [sx, sz, sw, sh, sd] of skylinePositions) {
+    addBlock(sx, sz, sw, sh, sd, officeMat, false);
+  }
+
+  // Mission 1: Kaveri Apartments + Balconies & Security Guard Booth
   addBlock(-25, 13.5, 10.5, 7.2, 7, apartmentMat);
-  addBlock(-15, 13.5, 6, 3.2, 4, concreteMat);
+  // Security Guard Booth with glass window & warm interior glow
+  addBlock(-15, 13.5, 2.6, 2.5, 2.4, glassMat);
+  const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.18, 2.9), curbMat);
+  boothRoof.position.set(-15, 2.58, 13.5);
+  const gateArm = new THREE.Mesh(
+    new THREE.BoxGeometry(3.4, 0.1, 0.1),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 })
+  );
+  gateArm.position.set(-17.8, 1.05, 11.4);
+  scene.add(boothRoof, gateArm);
   // Projecting balconies
   for (const by of [2.6, 5.0]) {
-    const bal = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.22, 0.85), concreteMat);
+    const bal = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.22, 0.85), curbMat);
     bal.position.set(-25, by, 9.7);
     scene.add(bal);
   }
@@ -534,9 +560,28 @@ export function buildFacilityEnvironment(
   addBlock(0, -14.5, 12, 4.6, 6, officeMat);
   addSignboard(0, 4.2, -11.4, 0, 'ನಮ್ಮ ಮೆಟ್ರೋ - ಇಂದಿರಾನಗರ', 'NAMMA METRO // INDIRANAGAR', '#3b0764', '#c4b5fd');
 
-  // Mission 4: BESCOM EV Charging & Delivery Alley Scooter
-  addBlock(-14, 1.5, 4.5, 2.8, 1.4, concreteMat);
-  addSignboard(-14, 3.2, 2.3, 0, 'ಇವಿ ಚಾರ್ಜಿಂಗ್ ಸ್ಟೇಷನ್', 'BESCOM EV CHARGE // 2042', '#064e3b', '#34d399');
+  // Mission 4: Sleek BESCOM EV Charging Canopy & Slim Chargers (replaces concrete slab)
+  const evCanopy = new THREE.Mesh(
+    new THREE.BoxGeometry(5.0, 0.16, 2.2),
+    new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.4, metalness: 0.5 })
+  );
+  evCanopy.position.set(-14, 2.85, 1.5);
+  scene.add(evCanopy);
+  for (const ex of [-15.5, -14.0, -12.5]) {
+    const pillar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 1.85, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.65 })
+    );
+    pillar.position.set(ex, 0.925, 1.5);
+    const led = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.42, 0.38),
+      new THREE.MeshBasicMaterial({ color: 0x10b981 })
+    );
+    led.position.set(ex, 1.35, 1.5);
+    scene.add(pillar, led);
+  }
+  colliders.push({ minX: -16.2, maxX: -11.8, minZ: 0.8, maxZ: 2.2 });
+  addSignboard(-14, 3.35, 2.5, 0, 'ಇವಿ ಚಾರ್ಜಿಂಗ್ ಸ್ಟೇಷನ್', 'BESCOM EV CHARGE // 2042', '#064e3b', '#34d399');
   const scooter = buildScooter();
   scooter.position.set(-16.5, 0, -5.2);
   scooter.rotation.y = 0.4;
@@ -547,11 +592,20 @@ export function buildFacilityEnvironment(
   addBlock(14, 11, 0.25, 3.4, 5, glassMat);
   addSignboard(21, 4.6, 10.1, 0, 'ವೆರಿಡಿಯನ್ ಸಿಸ್ಟಮ್ಸ್', 'VERIDIAN SYSTEMS // 2042', '#0f172a', '#f43f5e');
 
-  // Mission 6: St. Martha's Hospital & Central Case Table
+  // Mission 6: St. Martha's Hospital & Central Investigation Desk
   addBlock(20, -13.5, 11, 5.4, 6, hospitalMat);
   addSignboard(20, 4.4, -10.4, 0, 'ಸೇಂಟ್ ಮಾರ್ಥಾ ಆಸ್ಪತ್ರೆ', "ST. MARTHA'S TRAUMA", '#0c4a6e', '#38bdf8');
 
-  addBlock(0, 0.6, 2.8, 0.9, 1.5, woodMat);
+  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, 1.4), woodMat);
+  deskTop.position.set(0, 0.86, 0.6);
+  deskTop.castShadow = highQuality;
+  scene.add(deskTop);
+  for (const [lx, lz] of [[-1.15, 0.0], [1.15, 0.0], [-1.15, 1.2], [1.15, 1.2]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.85, 8), curbMat);
+    leg.position.set(lx, 0.425, lz);
+    scene.add(leg);
+  }
+  colliders.push({ minX: -1.4, maxX: 1.4, minZ: -0.15, maxZ: 1.35 });
   const deskLamp = new THREE.Mesh(
     new THREE.CylinderGeometry(0.18, 0.24, 0.42, 12),
     new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 1.2 })
