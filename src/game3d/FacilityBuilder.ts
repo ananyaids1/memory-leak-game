@@ -606,12 +606,20 @@ export function buildFacilityEnvironment(
     scene.add(leg);
   }
   colliders.push({ minX: -1.4, maxX: 1.4, minZ: -0.15, maxZ: 1.35 });
-  const deskLamp = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.24, 0.42, 12),
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 1.2 })
+  // Realistic flat case files & forensic tablet on the central investigation table (replaces cone lamp)
+  const folder = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.025, 0.28),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.78 })
   );
-  deskLamp.position.set(0.75, 1.12, 0.5);
-  scene.add(deskLamp);
+  folder.position.set(-0.45, 0.925, 0.55);
+  folder.rotation.y = 0.18;
+  const tablet = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.018, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x0ea5e9, emissiveIntensity: 0.45, roughness: 0.25 })
+  );
+  tablet.position.set(0.35, 0.92, 0.62);
+  tablet.rotation.y = -0.14;
+  scene.add(folder, tablet);
 
   // Smart Traffic Signals
   const addTrafficSignal = (x: number, z: number, color: number) => {

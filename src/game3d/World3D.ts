@@ -501,14 +501,9 @@ export class World3D {
       const root = new THREE.Group();
       const cloned = SkeletonUtils.clone(gltf.scene) as THREE.Group;
 
-      // Normalize character height to ~1.76m * scale so Michelle.glb & readyplayer.me.glb match cleanly
-      const box = new THREE.Box3().setFromObject(cloned);
-      const rawH = Math.max(0.1, box.max.y - box.min.y);
-      const normScale = (1.76 / rawH) * scale;
-      cloned.scale.setScalar(normScale);
-      cloned.updateMatrixWorld(true);
-      const alignedBox = new THREE.Box3().setFromObject(cloned);
-      cloned.position.y -= alignedBox.min.y;
+      // Both readyplayer.me.glb (meters) and Michelle.glb (Character scale 0.01) already match ~1.7m at scale 1.0
+      cloned.scale.setScalar(scale);
+      cloned.position.y = 0;
 
       const boneMap: Record<string, THREE.Bone> = {};
       cloned.traverse((obj) => {
@@ -520,9 +515,10 @@ export class World3D {
           const mesh = obj as THREE.Mesh;
           mesh.castShadow = true;
           mesh.receiveShadow = true;
-          if (mesh.material && !/head|face|eye|teeth|skin|hair|lashes/i.test(mesh.name)) {
+          // Only tint jacket & trousers on ReadyPlayerMe; preserve natural skin, face, eyes, hair & Michelle's full texture
+          if (mesh.material && !isFemale && /Outfit_Top|Outfit_Bottom/i.test(mesh.name)) {
             const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-            mat.color.lerp(new THREE.Color(outfitHex), isFemale ? 0.55 : 0.72);
+            mat.color.lerp(new THREE.Color(outfitHex), 0.78);
             mat.roughness = 0.65;
             mesh.material = mat;
           }
@@ -532,8 +528,8 @@ export class World3D {
 
       // If female (Michelle.glb T-pose rest), fold arms naturally down beside hips in rest quaternions
       if (isFemale) {
-        const downL = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0, 1.18, 'XYZ'));
-        const downR = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0, -1.18, 'XYZ'));
+        const downL = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.06, 0, 1.24, 'XYZ'));
+        const downR = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.06, 0, -1.24, 'XYZ'));
         if (boneMap.LeftArm) boneMap.LeftArm.quaternion.multiply(downL);
         if (boneMap.RightArm) boneMap.RightArm.quaternion.multiply(downR);
       }
@@ -656,13 +652,6 @@ export class World3D {
       this.gameplayGroup.remove(this.playerChar.root);
     }
     this.playerChar = this.createHumanDetectiveInstance(1.0);
-    // Subtle detective watch / satchel detail
-    const bag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.3, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.75 })
-    );
-    bag.position.set(-0.26, 0.98, 0.04);
-    this.playerChar.root.add(bag);
     this.playerChar.root.position.copy(this.playerPos);
     this.gameplayGroup.add(this.playerChar.root);
   }
@@ -719,37 +708,6 @@ export class World3D {
       const char = this.createHumanCharacterInstance(cfg.url, cfg.tint, cfg.scale, cfg.isFemale);
       const pos = map2DTo3D(w.x, w.y);
       char.root.position.copy(pos);
-
-      // Distinct 3D silhouette accessories per character
-      if (w.id === 'kabir') {
-        const pack = new THREE.Mesh(
-          new THREE.BoxGeometry(0.38, 0.45, 0.28),
-          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
-        );
-        pack.position.set(0, 1.22, -0.24);
-        char.root.add(pack);
-      } else if (w.id === 'vikram') {
-        const cap = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.15, 0.16, 0.1, 10),
-          new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.6 })
-        );
-        cap.position.set(0, 1.82, 0);
-        char.root.add(cap);
-      } else if (w.id === 'julian') {
-        const brief = new THREE.Mesh(
-          new THREE.BoxGeometry(0.1, 0.3, 0.4),
-          new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.5, roughness: 0.4 })
-        );
-        brief.position.set(0.32, 0.65, 0);
-        char.root.add(brief);
-      } else if (w.id === 'meera') {
-        const coat = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24, 0.28, 0.72, 10),
-          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 })
-        );
-        coat.position.set(0, 1.05, 0);
-        char.root.add(coat);
-      }
 
       const labelSprite = this.createWitnessLabel(w.name, w.role, w.colorHex);
       labelSprite.position.set(0, 2.35, 0);
