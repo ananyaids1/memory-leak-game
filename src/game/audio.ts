@@ -19,6 +19,8 @@ class CinematicAudioEngine {
   private isQueuePlaying = false;
   private voiceFallbackTimer: number | null = null;
   private fadeInterval: number | null = null;
+  private scoreTimer: number | null = null;
+  private scoreGain: GainNode | null = null;
   private unlocked = false;
 
   public init(settings: GameSettings): void {
@@ -93,14 +95,87 @@ class CinematicAudioEngine {
           ? 0
           : Math.max(0, Math.min(1, settings.masterVolume * settings.musicVolume));
     }
+    if (this.scoreGain && this.ctx) {
+      const targetScore = settings.muted || !settings.ambientEnabled ? 0 : settings.masterVolume * settings.musicVolume * 0.25;
+      this.scoreGain.gain.setTargetAtTime(targetScore, this.ctx.currentTime, 0.1);
+    }
     if (this.currentVoice) {
       const nv = this.settings.narrationVolume ?? this.settings.voiceVolume ?? 0.95;
       this.currentVoice.volume = settings.muted ? 0 : Math.max(0, Math.min(1, settings.masterVolume * nv));
     }
   }
 
+  public startCinematicScore(): void {
+    if (!this.ctx || this.scoreTimer !== null) return;
+    this.stopMusic();
+    this.scoreGain = this.ctx.createGain();
+    const vol =
+      !this.settings || this.settings.muted || !this.settings.ambientEnabled
+        ? 0
+        : this.settings.masterVolume * this.settings.musicVolume * 0.25;
+    this.scoreGain.gain.value = vol;
+    this.scoreGain.connect(this.ctx.destination);
+
+    // Ominous D-minor cinematic piano & deep drone motif
+    const notes = [146.83, 174.61, 220.0, 207.65, 146.83, 196.0, 174.61, 130.81];
+    let step = 0;
+
+    const playNote = () => {
+      if (!this.ctx || !this.scoreGain || !this.settings || this.settings.muted || !this.settings.ambientEnabled) return;
+      const now = this.ctx.currentTime;
+      const freq = notes[step % notes.length];
+      step += 1;
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.45, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+      osc.connect(gain);
+      gain.connect(this.scoreGain);
+      osc.start(now);
+      osc.stop(now + 2.2);
+
+      // Deep sub-bass drone every 2 beats
+      if (step % 2 === 1) {
+        const sub = this.ctx.createOscillator();
+        const subG = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(73.42, now);
+        subG.gain.setValueAtTime(0.001, now);
+        subG.gain.linearRampToValueAtTime(0.55, now + 0.4);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + 3.8);
+        sub.connect(subG);
+        subG.connect(this.scoreGain);
+        sub.start(now);
+        sub.stop(now + 3.9);
+      }
+    };
+
+    playNote();
+    this.scoreTimer = window.setInterval(playNote, 1950);
+  }
+
+  public stopCinematicScore(): void {
+    if (this.scoreTimer !== null) {
+      window.clearInterval(this.scoreTimer);
+      this.scoreTimer = null;
+    }
+    if (this.scoreGain) {
+      this.scoreGain.disconnect();
+      this.scoreGain = null;
+    }
+  }
+
   public playMusic(track: MusicTrackName, loop = true): void {
     if (typeof window === 'undefined' || !this.unlocked) return;
+    if (track === 'Title') {
+      this.startCinematicScore();
+      return;
+    }
+    this.stopCinematicScore();
     if (this.currentTrack === track && this.currentAudio) {
       this.updateSettings(this.settings!);
       return;

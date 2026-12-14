@@ -206,19 +206,35 @@ class UIManager {
     const startAudioFromCurrent = () => {
       if (audioStarted || finished) return;
       audioStarted = true;
+      if (visualTimer) {
+        window.clearTimeout(visualTimer);
+        visualTimer = null;
+      }
       audioEngine.init(this.settings);
       audioEngine.playMusic('Title');
+
+      const remaining = scenes.slice(idx);
+      const startOffset = idx;
       audioEngine.enqueueNarration(
-        scenes.slice(idx).map((s) => ({
+        remaining.map((s, offset) => ({
           voiceId: s.id,
-          text: s.text
+          text: s.text,
+          onStart: () => {
+            if (finished) return;
+            idx = startOffset + offset;
+            renderIntroStep(false);
+          },
+          onDone: () => {
+            if (finished) return;
+            if (startOffset + offset >= scenes.length - 1) {
+              setTimeout(finish, 450);
+            }
+          }
         }))
       );
-      const btn = document.getElementById('btn-boot-audio');
-      if (btn) btn.style.display = 'none';
     };
 
-    const renderIntroStep = () => {
+    const renderIntroStep = (scheduleFallbackTimer = true) => {
       if (!this.root || finished) return;
       const cur = scenes[idx];
       if (!cur) {
@@ -262,19 +278,21 @@ class UIManager {
         finish();
       });
 
-      if (visualTimer) window.clearTimeout(visualTimer);
-      visualTimer = window.setTimeout(() => {
-        if (finished) return;
-        if (idx < scenes.length - 1) {
-          idx += 1;
-          renderIntroStep();
-        } else {
-          finish();
-        }
-      }, cur.durationMs);
+      if (scheduleFallbackTimer && !audioStarted) {
+        if (visualTimer) window.clearTimeout(visualTimer);
+        visualTimer = window.setTimeout(() => {
+          if (finished || audioStarted) return;
+          if (idx < scenes.length - 1) {
+            idx += 1;
+            renderIntroStep(true);
+          } else {
+            finish();
+          }
+        }, cur.durationMs);
+      }
     };
 
-    renderIntroStep();
+    renderIntroStep(true);
   }
 
   public showTitleScreen(): void {
