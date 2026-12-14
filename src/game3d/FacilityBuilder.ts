@@ -22,8 +22,11 @@ export interface AnimatedFacilityRefs {
   rainPoints: THREE.Points;
   passingCars: MovingVehicle[];
   trafficLights: THREE.Mesh[];
-  skyUpdate: (time: number, dayMix: number) => void;
-  moonLight: THREE.DirectionalLight;
+  skyUpdate: (time: number, dayFactor: number) => void;
+  sunLight: THREE.DirectionalLight;
+  hemiLight: THREE.HemisphereLight;
+  ambientLight: THREE.AmbientLight;
+  buildingMats: THREE.MeshStandardMaterial[];
 }
 
 function createSignboardTexture(kannada: string, english: string, bg: string, fg: string): THREE.CanvasTexture {
@@ -267,7 +270,7 @@ export function buildFacilityEnvironment(
   // Park & Realistic Trees
   const park = new THREE.Mesh(
     new THREE.BoxGeometry(6.2, 0.08, 4.8),
-    new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.92 })
+    new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.92 })
   );
   park.position.set(5.4, 0.04, 4.8);
   scene.add(park);
@@ -285,38 +288,38 @@ export function buildFacilityEnvironment(
     scene.add(tree);
   }
 
-  // Facade PBR Materials
-  const aptTex = createBuildingFacadeTexture('#7c3d22', '#fef08a', 4, 4);
+  // Natural Bengaluru Facade PBR Materials
+  const aptTex = createBuildingFacadeTexture('#d9b99b', '#fef08a', 4, 4);
   const apartmentMat = new THREE.MeshStandardMaterial({
     map: aptTex.map,
     emissiveMap: aptTex.emissiveMap,
     emissive: 0xffffff,
-    emissiveIntensity: 0.55,
-    roughness: 0.78
+    emissiveIntensity: 0.08,
+    roughness: 0.82
   });
 
-  const officeTex = createBuildingFacadeTexture('#1e293b', '#38bdf8', 5, 5, true);
+  const officeTex = createBuildingFacadeTexture('#94a3b8', '#bae6fd', 5, 5, true);
   const officeMat = new THREE.MeshStandardMaterial({
     map: officeTex.map,
     emissiveMap: officeTex.emissiveMap,
     emissive: 0xffffff,
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.1,
     roughness: 0.25,
-    metalness: 0.65
+    metalness: 0.55
   });
 
-  const hospTex = createBuildingFacadeTexture('#dbe4ee', '#e0f2fe', 4, 4);
+  const hospTex = createBuildingFacadeTexture('#f1f5f9', '#e0f2fe', 4, 4);
   const hospitalMat = new THREE.MeshStandardMaterial({
     map: hospTex.map,
     emissiveMap: hospTex.emissiveMap,
     emissive: 0xffffff,
-    emissiveIntensity: 0.55,
-    roughness: 0.55
+    emissiveIntensity: 0.08,
+    roughness: 0.65
   });
 
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x2a303c, roughness: 0.85 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.75 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.28, roughness: 0.1 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.78 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, roughness: 0.1 });
 
   const addBlock = (
     x: number,
@@ -446,41 +449,29 @@ export function buildFacilityEnvironment(
   scene.add(auto2);
   passingCars.push({ mesh: auto2, axis: 'z', speed: 6.8, dir: -1, min: -16, max: 16 });
 
-  // Natural Lighting
-  scene.add(new THREE.AmbientLight(0x2d3748, 1.1));
-  scene.add(new THREE.HemisphereLight(0x94a3b8, 0x111827, 0.95));
+  // Natural Daytime-Default Bengaluru Lighting
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+  scene.add(ambientLight);
+  const hemiLight = new THREE.HemisphereLight(0x87ceeb, 0x8d7b68, 1.35);
+  scene.add(hemiLight);
 
-  const moonLight = new THREE.DirectionalLight(0xe2e8f0, 1.25);
-  moonLight.position.set(14, 24, 12);
+  const sunLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+  sunLight.position.set(18, 28, 16);
   if (highQuality) {
-    moonLight.castShadow = true;
+    sunLight.castShadow = true;
     const mapSize = preset === 'high' ? 2048 : 1024;
-    moonLight.shadow.mapSize.set(mapSize, mapSize);
-    moonLight.shadow.camera.near = 2;
-    moonLight.shadow.camera.far = 65;
-    moonLight.shadow.camera.left = -35;
-    moonLight.shadow.camera.right = 35;
-    moonLight.shadow.camera.top = 25;
-    moonLight.shadow.camera.bottom = -25;
+    sunLight.shadow.mapSize.set(mapSize, mapSize);
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 75;
+    sunLight.shadow.camera.left = -36;
+    sunLight.shadow.camera.right = 36;
+    sunLight.shadow.camera.top = 26;
+    sunLight.shadow.camera.bottom = -26;
   }
-  scene.add(moonLight);
+  scene.add(sunLight);
 
-  const streetLights: Array<[number, number, number, number, number]> = [
-    [0, 3.8, 0.6, 0xfbbf24, 16],
-    [0, 4.0, -10, 0xc4b5fd, 16],
-    [-20, 4.0, -7, 0xf59e0b, 16],
-    [-20, 4.0, 9, 0x34d399, 16],
-    [17, 4.0, -6, 0xe0f2fe, 18],
-    [17, 4.0, 10, 0xfda4af, 16]
-  ];
-  for (const [lx, ly, lz, color, dist] of streetLights) {
-    const pt = new THREE.PointLight(color, 15, dist, 1.5);
-    pt.position.set(lx, ly, lz);
-    scene.add(pt);
-  }
-
-  // 3D Rain scaled by preset
-  const rCount = preset === 'high' ? 1200 : preset === 'medium' ? 700 : 320;
+  // Subtle light rain mist (faint in daytime)
+  const rCount = preset === 'high' ? 600 : preset === 'medium' ? 350 : 180;
   const rPos = new Float32Array(rCount * 3);
   for (let i = 0; i < rCount; i++) {
     rPos[i * 3] = (Math.random() - 0.5) * 64;
@@ -491,7 +482,7 @@ export function buildFacilityEnvironment(
   rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
   const rainPoints = new THREE.Points(
     rGeo,
-    new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.1, transparent: true, opacity: 0.52 })
+    new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.08, transparent: true, opacity: 0.25 })
   );
   scene.add(rainPoints);
 
@@ -502,7 +493,10 @@ export function buildFacilityEnvironment(
       passingCars,
       trafficLights,
       skyUpdate: sky.update,
-      moonLight
+      sunLight,
+      hemiLight,
+      ambientLight,
+      buildingMats: [apartmentMat, officeMat, hospitalMat]
     }
   };
 }

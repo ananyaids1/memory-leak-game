@@ -60,13 +60,6 @@ body {
   pointer-events: none;
   z-index: 20;
   font-family: var(--font-display);
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 245, 212, 0.015) 0px,
-    rgba(0, 245, 212, 0.015) 1px,
-    transparent 1px,
-    transparent 4px
-  );
 }
 
 .ui-interactive {
@@ -302,10 +295,8 @@ body {
   font-size: clamp(36px, 5.5vw, 64px);
   font-weight: 800;
   letter-spacing: 0.14em;
-  background: linear-gradient(90deg, #00f5d4 0%, #38bdf8 55%, #ec4899 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 24px rgba(0, 245, 212, 0.35));
+  color: #f8fafc;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.65);
 }
 
 .title-sub {

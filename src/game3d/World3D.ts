@@ -85,8 +85,8 @@ export class World3D {
     this.container = container;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x050712);
-    this.scene.fog = new THREE.FogExp2(0x050712, 0.024);
+    this.scene.background = new THREE.Color(0x93c5fd);
+    this.scene.fog = new THREE.FogExp2(0xcbe3f5, 0.011);
 
     this.camera = new THREE.PerspectiveCamera(
       55,
@@ -114,12 +114,12 @@ export class World3D {
     this.colliders = built.colliders;
     this.animRefs = built.animRefs;
 
-    // Subtle PMREM environment reflection for wet asphalt puddles, glass, and vehicles
+    // Subtle PMREM environment reflection for sunlit asphalt, glass, and vehicles
     if (highQuality) {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0x1b2436);
-      envScene.add(new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.4));
+      envScene.background = new THREE.Color(0xbae6fd);
+      envScene.add(new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.6));
       this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
       pmrem.dispose();
     }
@@ -560,9 +560,38 @@ export class World3D {
       this.fpsFrames = 0;
     }
 
-    // Animate sky clouds, traffic signals, falling rain, passing vehicles & GLB pedestrians
-    const dayMix = (Math.sin(elapsed * 0.04) + 1) * 0.5;
-    this.animRefs.skyUpdate(elapsed, dayMix);
+    // Dynamic Day/Night Cycle starting in bright 10:30 AM Bengaluru sunlight
+    // dayFactor oscillates smoothly between 0.35 (evening) and 1.0 (bright day)
+    const cyclePhase = elapsed * 0.025 + 0.6;
+    const dayFactor = 0.675 + 0.325 * Math.sin(cyclePhase);
+    this.animRefs.skyUpdate(elapsed, dayFactor);
+
+    const dayFog = new THREE.Color(0xcbe3f5);
+    const duskFog = new THREE.Color(0xfde68a);
+    const eveFog = new THREE.Color(0x334155);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      if (dayFactor > 0.6) {
+        this.scene.fog.color.copy(dayFog).lerp(duskFog, (1.0 - dayFactor) * 1.4);
+      } else {
+        this.scene.fog.color.copy(duskFog).lerp(eveFog, (0.6 - dayFactor) * 2.5);
+      }
+      this.scene.background = this.scene.fog.color;
+    }
+
+    this.animRefs.sunLight.intensity = 0.9 + dayFactor * 1.5;
+    this.animRefs.hemiLight.intensity = 0.65 + dayFactor * 0.85;
+    this.animRefs.ambientLight.intensity = 0.45 + dayFactor * 0.4;
+    for (const bMat of this.animRefs.buildingMats) {
+      bMat.emissiveIntensity = dayFactor < 0.65 ? (0.65 - dayFactor) * 1.4 : 0.05;
+    }
+
+    // Update HUD time-of-day label cleanly
+    const hourFloat = 10.5 + (1 - dayFactor) * 11;
+    const hr = Math.floor(hourFloat) % 24;
+    const mn = Math.floor((hourFloat % 1) * 60);
+    const timeStr = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+    const weatherStr = dayFactor > 0.72 ? 'Sunny • 27°C' : dayFactor > 0.48 ? 'Golden Hour • 24°C' : 'Clear Evening • 21°C';
+    uiManager.updateWorldClock(timeStr, weatherStr);
 
     const signalGreen = Math.floor(elapsed / 6) % 2 === 0;
     if (this.animRefs.trafficLights.length >= 2) {

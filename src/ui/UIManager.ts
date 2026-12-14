@@ -99,6 +99,13 @@ class UIManager {
     this.loadTimeMs = ms;
   }
 
+  public updateWorldClock(timeStr: string, weatherStr: string): void {
+    const c = document.getElementById('hud-clock');
+    const w = document.getElementById('hud-weather');
+    if (c && c.textContent !== `${timeStr} BLR`) c.textContent = `${timeStr} BLR`;
+    if (w && w.textContent !== weatherStr) w.textContent = weatherStr;
+  }
+
   public updatePerfStats(fps: number, frameMs: number): void {
     this.liveFps = fps;
     this.liveFrameMs = frameMs;
@@ -533,8 +540,8 @@ class UIManager {
         </div>
         <div class="hud-actions ui-interactive" style="align-items: center;">
           <div class="hud-card" style="padding: 6px 12px; gap: 10px;">
-            <span class="hud-stat">23:42 <span>BLR</span></span>
-            <span class="hud-stat"><span>Monsoon Rain</span></span>
+            <span class="hud-stat"><span id="hud-clock">10:30 BLR</span></span>
+            <span class="hud-stat"><span id="hud-weather">Sunny • 27°C</span></span>
             <span class="hud-stat">Trust: <span>${summary.averageTrust}%</span></span>
           </div>
           <button id="hud-btn-map" class="btn" type="button">Map [M]</button>
