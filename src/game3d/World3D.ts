@@ -8,11 +8,30 @@ import { uiManager } from '../ui/UIManager.ts';
 import { buildFacilityEnvironment, type AnimatedFacilityRefs, type BoxCollider } from './FacilityBuilder.ts';
 import { InputManager } from './InputManager.ts';
 
+interface ProceduralRig {
+  hips?: THREE.Bone;
+  spine?: THREE.Bone;
+  head?: THREE.Bone;
+  leftArm?: THREE.Bone;
+  rightArm?: THREE.Bone;
+  leftForeArm?: THREE.Bone;
+  rightForeArm?: THREE.Bone;
+  leftUpLeg?: THREE.Bone;
+  leftLeg?: THREE.Bone;
+  rightUpLeg?: THREE.Bone;
+  rightLeg?: THREE.Bone;
+  rest: Record<string, THREE.Quaternion>;
+  restHipsY: number;
+  phase: number;
+  locoSpeed: number;
+}
+
 interface LoadedCharacter {
   root: THREE.Group;
   mixer: THREE.AnimationMixer;
   actions: Record<string, THREE.AnimationAction>;
   currentAction: string;
+  rig?: ProceduralRig;
 }
 
 interface Witness3D {
@@ -410,12 +429,16 @@ export class World3D {
 
   private createHumanDetectiveInstance(scale = 1.0): LoadedCharacter {
     const rpmGltf = this.gltfCache.get('./models/readyplayer.me.glb');
-    const soldierGltf = this.gltfCache.get('./models/Soldier.glb');
-    if (rpmGltf && soldierGltf) {
+    if (rpmGltf) {
       const root = new THREE.Group();
       const cloned = SkeletonUtils.clone(rpmGltf.scene) as THREE.Group;
       cloned.scale.setScalar(scale);
+
+      const boneMap: Record<string, THREE.Bone> = {};
       cloned.traverse((obj) => {
+        if ((obj as THREE.Bone).isBone) {
+          boneMap[obj.name] = obj as THREE.Bone;
+        }
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           mesh.castShadow = true;
@@ -431,24 +454,117 @@ export class World3D {
       });
       root.add(cloned);
 
-      // Retarget Soldier.glb Mixamo Idle/Walk/Run quaternion tracks onto ReadyPlayerMe skeleton
-      const mixer = new THREE.AnimationMixer(cloned);
-      const actions: Record<string, THREE.AnimationAction> = {};
-      for (const clip of soldierGltf.animations) {
-        const tracks = clip.tracks
-          .filter((t) => !t.name.endsWith('.position'))
-          .map((t) => {
-            const c = t.clone();
-            c.name = c.name.replace(/^mixamorig:/, '');
-            return c;
-          });
-        const retargeted = new THREE.AnimationClip(clip.name, clip.duration, tracks);
-        actions[clip.name] = mixer.clipAction(retargeted);
+      const trackedNames = [
+        'Hips',
+        'Spine1',
+        'Head',
+        'LeftArm',
+        'RightArm',
+        'LeftForeArm',
+        'RightForeArm',
+        'LeftUpLeg',
+        'LeftLeg',
+        'RightUpLeg',
+        'RightLeg'
+      ];
+      const rest: Record<string, THREE.Quaternion> = {};
+      for (const n of trackedNames) {
+        if (boneMap[n]) {
+          rest[n] = boneMap[n].quaternion.clone();
+        }
       }
-      if (actions.Idle) actions.Idle.play();
-      return { root, mixer, actions, currentAction: 'Idle' };
+
+      const rig: ProceduralRig = {
+        hips: boneMap.Hips,
+        spine: boneMap.Spine1,
+        head: boneMap.Head,
+        leftArm: boneMap.LeftArm,
+        rightArm: boneMap.RightArm,
+        leftForeArm: boneMap.LeftForeArm,
+        rightForeArm: boneMap.RightForeArm,
+        leftUpLeg: boneMap.LeftUpLeg,
+        leftLeg: boneMap.LeftLeg,
+        rightUpLeg: boneMap.RightUpLeg,
+        rightLeg: boneMap.RightLeg,
+        rest,
+        restHipsY: boneMap.Hips ? boneMap.Hips.position.y : 1.0,
+        phase: 0,
+        locoSpeed: 0
+      };
+
+      const mixer = new THREE.AnimationMixer(cloned);
+      return { root, mixer, actions: {}, currentAction: 'Idle', rig };
     }
     return this.createCharacterInstance('./models/Soldier.glb', 0x1e293b, scale, 'Idle');
+  }
+
+  private applyBoneOffset(
+    bone: THREE.Bone | undefined,
+    rest: THREE.Quaternion | undefined,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    if (!bone || !rest) return;
+    const offset = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+    bone.quaternion.copy(rest).multiply(offset);
+  }
+
+  private updateDetectiveLocomotion(
+    char: LoadedCharacter | null,
+    dt: number,
+    targetSpeed: number,
+    sprinting: boolean,
+    crouching: boolean,
+    grounded: boolean
+  ): void {
+    if (!char || !char.rig) return;
+    const rig = char.rig;
+    rig.locoSpeed += (targetSpeed - rig.locoSpeed) * Math.min(1, dt * 10);
+
+    const isMoving = rig.locoSpeed > 0.25;
+    const freq = isMoving ? (sprinting ? 10.6 : 7.4) : 1.7;
+    rig.phase += dt * freq;
+
+    const moveBlend = Math.min(1, rig.locoSpeed / 5.2);
+    const amp = (sprinting ? 0.62 : 0.44) * moveBlend;
+    const armAmp = (sprinting ? 0.46 : 0.30) * moveBlend;
+    const s = Math.sin(rig.phase);
+    const c = Math.cos(rig.phase);
+
+    // Idle breathing + observant head movement; hands stay naturally down beside thighs
+    const breath = Math.sin(rig.phase * 1.0) * 0.024 * (1 - moveBlend * 0.5);
+    const idleHeadYaw = Math.sin(rig.phase * 0.55) * 0.08 * (1 - moveBlend);
+
+    // Legs: swing hips and bend knees naturally so feet lift from the ground
+    const leftLegSwing = s * amp;
+    const rightLegSwing = -s * amp;
+    const leftKneeBend = !grounded ? 0.55 : Math.max(0.04, -c * 0.65 * moveBlend + (crouching ? 0.45 : 0));
+    const rightKneeBend = !grounded ? 0.35 : Math.max(0.04, c * 0.65 * moveBlend + (crouching ? 0.45 : 0));
+
+    this.applyBoneOffset(rig.leftUpLeg, rig.rest.LeftUpLeg, -leftLegSwing - (crouching ? 0.35 : 0), 0, 0);
+    this.applyBoneOffset(rig.rightUpLeg, rig.rest.RightUpLeg, -rightLegSwing - (crouching ? 0.35 : 0), 0, 0);
+    this.applyBoneOffset(rig.leftLeg, rig.rest.LeftLeg, leftKneeBend, 0, 0);
+    this.applyBoneOffset(rig.rightLeg, rig.rest.RightLeg, rightKneeBend, 0, 0);
+
+    // Arms: relaxed down at sides in idle, natural counter-swing when walking/running
+    this.applyBoneOffset(rig.leftArm, rig.rest.LeftArm, rightLegSwing * (armAmp / Math.max(0.01, amp || 1)) + breath * 0.5, 0, 0.02);
+    this.applyBoneOffset(rig.rightArm, rig.rest.RightArm, leftLegSwing * (armAmp / Math.max(0.01, amp || 1)) + breath * 0.5, 0, -0.02);
+
+    const elbowExtra = sprinting ? -0.35 : -0.14 * moveBlend;
+    this.applyBoneOffset(rig.leftForeArm, rig.rest.LeftForeArm, elbowExtra, 0, 0);
+    this.applyBoneOffset(rig.rightForeArm, rig.rest.RightForeArm, elbowExtra, 0, 0);
+
+    // Spine & head
+    const forwardLean = (sprinting ? 0.14 : 0.05) * moveBlend + (crouching ? 0.18 : 0);
+    this.applyBoneOffset(rig.spine, rig.rest.Spine1, forwardLean + breath, s * 0.05 * moveBlend, 0);
+    this.applyBoneOffset(rig.head, rig.rest.Head, -forwardLean * 0.4, idleHeadYaw, 0);
+
+    if (rig.hips) {
+      const bob = Math.abs(s) * (sprinting ? 0.045 : 0.026) * moveBlend;
+      const crouchOffset = crouching ? -0.22 : 0;
+      rig.hips.position.y = rig.restHipsY + bob + crouchOffset;
+    }
   }
 
   private spawnPlayer(): void {
@@ -722,38 +838,22 @@ export class World3D {
       this.fpsFrames = 0;
     }
 
-    // Dynamic Day/Night Cycle starting in bright 10:30 AM Bengaluru sunlight
-    // dayFactor oscillates smoothly between 0.35 (evening) and 1.0 (bright day)
-    const cyclePhase = elapsed * 0.025 + 0.6;
-    const dayFactor = 0.675 + 0.325 * Math.sin(cyclePhase);
-    this.animRefs.skyUpdate(elapsed, dayFactor);
-
-    const dayFog = new THREE.Color(0xcbe3f5);
-    const duskFog = new THREE.Color(0xfde68a);
-    const eveFog = new THREE.Color(0x334155);
+    // Winter-night atmosphere: deep navy sky, cool moonlight, warm streetlamps
+    this.animRefs.skyUpdate(elapsed, 0.08);
     if (this.scene.fog instanceof THREE.FogExp2) {
-      if (dayFactor > 0.6) {
-        this.scene.fog.color.copy(dayFog).lerp(duskFog, (1.0 - dayFactor) * 1.4);
-      } else {
-        this.scene.fog.color.copy(duskFog).lerp(eveFog, (0.6 - dayFactor) * 2.5);
-      }
+      this.scene.fog.color.setHex(0x0b1528);
+      this.scene.fog.density = 0.015;
       this.scene.background = this.scene.fog.color;
     }
 
-    this.animRefs.sunLight.intensity = 0.9 + dayFactor * 1.5;
-    this.animRefs.hemiLight.intensity = 0.65 + dayFactor * 0.85;
-    this.animRefs.ambientLight.intensity = 0.45 + dayFactor * 0.4;
+    this.animRefs.sunLight.intensity = 1.05;
+    this.animRefs.hemiLight.intensity = 0.72;
+    this.animRefs.ambientLight.intensity = 0.45;
     for (const bMat of this.animRefs.buildingMats) {
-      bMat.emissiveIntensity = dayFactor < 0.65 ? (0.65 - dayFactor) * 1.4 : 0.05;
+      bMat.emissiveIntensity = 0.95;
     }
 
-    // Update HUD time-of-day label cleanly
-    const hourFloat = 10.5 + (1 - dayFactor) * 11;
-    const hr = Math.floor(hourFloat) % 24;
-    const mn = Math.floor((hourFloat % 1) * 60);
-    const timeStr = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
-    const weatherStr = dayFactor > 0.72 ? 'Sunny • 27°C' : dayFactor > 0.48 ? 'Golden Hour • 24°C' : 'Clear Evening • 21°C';
-    uiManager.updateWorldClock(timeStr, weatherStr);
+    uiManager.updateWorldClock('23:42', 'Winter Snow • 9°C');
 
     const signalGreen = Math.floor(elapsed / 6) % 2 === 0;
     if (this.animRefs.trafficLights.length >= 2) {
@@ -765,10 +865,18 @@ export class World3D {
       );
     }
 
-    const rainArr = this.animRefs.rainPoints.geometry.attributes.position.array as Float32Array;
-    for (let i = 1; i < rainArr.length; i += 3) {
-      rainArr[i] -= dt * 16;
-      if (rainArr[i] < 0.2) rainArr[i] = 14.2;
+    // Continuous 3D snowfall volume following the player so snow never disappears
+    this.animRefs.rainPoints.position.set(this.playerPos.x, 0, this.playerPos.z);
+    const snowArr = this.animRefs.rainPoints.geometry.attributes.position.array as Float32Array;
+    for (let i = 0; i < snowArr.length; i += 3) {
+      snowArr[i] += dt * (1.1 + Math.sin(elapsed * 0.7 + i) * 0.35);
+      snowArr[i + 1] -= dt * (2.2 + (i % 5) * 0.35);
+      snowArr[i + 2] += dt * (0.5 + Math.cos(elapsed * 0.6 + i) * 0.25);
+      if (snowArr[i + 1] < 0.2) snowArr[i + 1] = 16.0;
+      if (snowArr[i] > 22) snowArr[i] = -22;
+      if (snowArr[i] < -22) snowArr[i] = 22;
+      if (snowArr[i + 2] > 22) snowArr[i + 2] = -22;
+      if (snowArr[i + 2] < -22) snowArr[i + 2] = 22;
     }
     this.animRefs.rainPoints.geometry.attributes.position.needsUpdate = true;
 
@@ -825,7 +933,10 @@ export class World3D {
         this.scene.fog.color.setHex(0x16100e);
         this.scene.fog.density = 0.032;
       }
-      if (this.introWarrior) this.introWarrior.mixer.update(dt);
+      if (this.introWarrior) {
+        this.introWarrior.mixer.update(dt);
+        this.updateDetectiveLocomotion(this.introWarrior, dt, 0, false, false, true);
+      }
       if (this.introEmbers) {
         const arr = this.introEmbers.geometry.attributes.position.array as Float32Array;
         for (let i = 1; i < arr.length; i += 3) {
@@ -919,6 +1030,7 @@ export class World3D {
       this.playerChar.root.position.copy(this.playerPos);
       this.playerChar.root.rotation.y = this.playerYaw;
       this.switchAnimation(this.playerChar, canSprint ? 'Run' : 'Walk');
+      this.updateDetectiveLocomotion(this.playerChar, dt, speed, canSprint, move.crouching, this.isGrounded);
 
       this.stepTimer += dt * 1000;
       if (this.stepTimer > (move.sprinting ? 230 : 340)) {
@@ -933,6 +1045,7 @@ export class World3D {
       state.started = true;
     } else if (this.playerChar) {
       this.switchAnimation(this.playerChar, 'Idle');
+      this.updateDetectiveLocomotion(this.playerChar, dt, 0, false, move.crouching, this.isGrounded);
     }
 
     this.playerLight.position.set(this.playerPos.x, 2.2, this.playerPos.z);

@@ -183,41 +183,87 @@ class UIManager {
     if (!this.root) return;
     let finished = false;
     let idx = 0;
+    let fallbackTimer: number | null = null;
 
     const scenes = [
-      { id: 'intro_dark_1', chapter: 'SCENE I // THE MYSTERY', text: 'Every city hides a secret.' },
-      { id: 'intro_dark_2', chapter: 'SCENE II // THE DETECTIVE', text: 'Every memory hides a lie.' },
-      { id: 'intro_dark_3', chapter: 'SCENE III // THE WORLD', text: 'Eleven minutes... Eleven minutes were erased.' },
-      { id: 'intro_dark_4', chapter: 'SCENE IV // THE STORY', text: 'But someone remembers.' },
-      { id: 'intro_dark_5', chapter: 'SCENE V // THE FRACTURED MIND', text: 'Are you ready to discover what really happened?' }
+      {
+        id: 'slide_1',
+        chapter: 'SLIDE 1/5 // THE MYSTERY',
+        text: 'Every city hides a secret. Behind its crowded streets and glowing windows, something is always waiting to be discovered. But some secrets are never meant to be uncovered.',
+        durationMs: 13000
+      },
+      {
+        id: 'slide_2',
+        chapter: 'SLIDE 2/5 // THE DISCOVERY',
+        text: 'It started with a strange signal. Files disappeared, memories became fragmented, and people began forgetting things that had happened only moments before. Nobody could explain what was going wrong.',
+        durationMs: 14000
+      },
+      {
+        id: 'slide_3',
+        chapter: 'SLIDE 3/5 // THE INVESTIGATION',
+        text: 'One investigator refused to ignore the truth. Following the fragments, he discovered that the missing memories were connected to something much bigger. Every clue led him closer to the fracture.',
+        durationMs: 14000
+      },
+      {
+        id: 'slide_4',
+        chapter: 'SLIDE 4/5 // THE FRACTURE',
+        text: 'Reality was beginning to break apart. What appeared to be a simple memory leak was hiding a dangerous secret. The deeper he investigated, the harder it became to distinguish memories from reality.',
+        durationMs: 14000
+      },
+      {
+        id: 'slide_5',
+        chapter: 'SLIDE 5/5 // THE BEGINNING',
+        text: 'Now there is no turning back. The truth is buried somewhere inside the fracture, and only one person can uncover it. The investigation begins now.',
+        durationMs: 12000
+      }
     ];
+
+    const clearFallbackTimer = () => {
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
 
     const finish = () => {
       if (finished) return;
       finished = true;
+      clearFallbackTimer();
       audioEngine.stopVoice();
       this.worldCallbacks?.onSetIntroScene(4);
       onDone();
     };
 
-    const renderSlide = () => {
+    const renderSlide = (slideIndex: number) => {
       if (!this.root || finished) return;
+      if (slideIndex < idx && slideIndex !== 0) return;
+      idx = slideIndex;
       const cur = scenes[idx];
       if (!cur) {
         finish();
         return;
       }
+      clearFallbackTimer();
+      fallbackTimer = window.setTimeout(() => {
+        if (finished || idx !== slideIndex) return;
+        if (slideIndex + 1 < scenes.length) {
+          renderSlide(slideIndex + 1);
+        } else {
+          finish();
+        }
+      }, cur.durationMs + 2500);
+
       this.worldCallbacks?.onSetIntroScene(idx);
       this.root.innerHTML = `
         <div class="sf-intro-wrap ui-interactive">
           <div class="sf-smoke"></div>
           <div style="position: relative; z-index: 2; max-width: 780px; text-align: center;">
-            <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.chapter} (${idx + 1}/${scenes.length})</div>
+            <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.chapter}</div>
             ${idx >= 4 ? `<h1 class="sf-metallic-title">MEMORY LEAK</h1><div style="font-size: 13px; letter-spacing: 0.34em; color: #f59e0b; margin: 4px 0 14px;">THE FRACTURED MIND</div>` : ''}
-            <p style="font-size: clamp(19px, 2.6vw, 26px); color: #fef3c7; line-height: 1.5; min-height: 60px; margin: 8px 0 22px; font-weight: 600; text-shadow: 0 2px 14px rgba(0,0,0,0.95);">
+            <p style="font-size: clamp(18px, 2.3vw, 23px); color: #fef3c7; line-height: 1.5; min-height: 76px; margin: 8px 0 22px; font-weight: 600; text-shadow: 0 2px 14px rgba(0,0,0,0.95);">
               "${this.escape(cur.text)}"
             </p>
-            <button id="btn-boot-skip" class="btn" type="button" style="opacity: 0.78;">Skip</button>
+            <button id="btn-boot-skip" class="btn" type="button" style="opacity: 0.85;">Skip Intro</button>
           </div>
         </div>
       `;
@@ -247,14 +293,14 @@ class UIManager {
       audioEngine.init(this.settings);
       audioEngine.playUiClick();
       audioEngine.playMusic('Title');
+      renderSlide(0);
       audioEngine.enqueueNarration(
         scenes.map((s, i) => ({
           voiceId: s.id,
           text: s.text,
           onStart: () => {
             if (finished) return;
-            idx = i;
-            renderSlide();
+            renderSlide(i);
           },
           onDone: () => {
             if (finished) return;

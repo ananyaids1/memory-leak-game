@@ -216,6 +216,14 @@ function buildRealisticTree(scale = 1): THREE.Group {
     const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(r * scale, 1), i % 2 === 0 ? leafMat : leafMat2);
     canopy.position.set(ox * scale, oy * scale, oz * scale);
     g.add(canopy);
+    // Snow cap on top of winter trees
+    const snowCap = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r * scale * 0.72, 1),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 })
+    );
+    snowCap.scale.y = 0.45;
+    snowCap.position.set(ox * scale, (oy + r * 0.68) * scale, oz * scale);
+    g.add(snowCap);
   });
   return g;
 }
@@ -229,9 +237,16 @@ export function buildFacilityEnvironment(
   const passingCars: MovingVehicle[] = [];
   const trafficLights: THREE.Mesh[] = [];
 
-  // 0. Sky Dome with Monsoon Clouds
+  // 0. Winter-Night Sky Dome & Glowing Full Moon
   const sky = createSkyDome();
   scene.add(sky.mesh);
+
+  const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(2.6, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false })
+  );
+  moon.position.set(28, 36, -48);
+  scene.add(moon);
 
   // 1. Wet Asphalt PBR Road (map + roughnessMap puddles + bumpMap)
   const asphalt = createWetAsphaltPBR();
@@ -267,12 +282,12 @@ export function buildFacilityEnvironment(
     scene.add(zebra);
   }
 
-  // Park & Realistic Trees
+  // Snow-covered Winter Park & Realistic Frost Trees
   const park = new THREE.Mesh(
-    new THREE.BoxGeometry(6.2, 0.08, 4.8),
-    new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.92 })
+    new THREE.BoxGeometry(6.2, 0.1, 4.8),
+    new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.9 })
   );
-  park.position.set(5.4, 0.04, 4.8);
+  park.position.set(5.4, 0.05, 4.8);
   scene.add(park);
 
   const treeCoords: Array<[number, number, number]> = [
@@ -288,34 +303,36 @@ export function buildFacilityEnvironment(
     scene.add(tree);
   }
 
-  // Natural Bengaluru Facade PBR Materials
-  const aptTex = createBuildingFacadeTexture('#d9b99b', '#fef08a', 4, 4);
+  // Cold Winter-Night Facade PBR Materials with warm lit windows
+  const aptTex = createBuildingFacadeTexture('#3b4252', '#fde68a', 4, 4);
   const apartmentMat = new THREE.MeshStandardMaterial({
     map: aptTex.map,
     emissiveMap: aptTex.emissiveMap,
     emissive: 0xffffff,
-    emissiveIntensity: 0.08,
+    emissiveIntensity: 0.72,
     roughness: 0.82
   });
 
-  const officeTex = createBuildingFacadeTexture('#94a3b8', '#bae6fd', 5, 5, true);
+  const officeTex = createBuildingFacadeTexture('#1e293b', '#7dd3fc', 5, 5, true);
   const officeMat = new THREE.MeshStandardMaterial({
     map: officeTex.map,
     emissiveMap: officeTex.emissiveMap,
     emissive: 0xffffff,
-    emissiveIntensity: 0.1,
+    emissiveIntensity: 0.78,
     roughness: 0.25,
     metalness: 0.55
   });
 
-  const hospTex = createBuildingFacadeTexture('#f1f5f9', '#e0f2fe', 4, 4);
+  const hospTex = createBuildingFacadeTexture('#64748b', '#e0f2fe', 4, 4);
   const hospitalMat = new THREE.MeshStandardMaterial({
     map: hospTex.map,
     emissiveMap: hospTex.emissiveMap,
     emissive: 0xffffff,
-    emissiveIntensity: 0.08,
+    emissiveIntensity: 0.72,
     roughness: 0.65
   });
+
+  const snowRoofMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
 
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.78 });
@@ -449,13 +466,25 @@ export function buildFacilityEnvironment(
   scene.add(auto2);
   passingCars.push({ mesh: auto2, axis: 'z', speed: 6.8, dir: -1, min: -16, max: 16 });
 
-  // Natural Daytime-Default Bengaluru Lighting
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+  // Snow-covered rooftops on main buildings
+  const addSnowRoof = (x: number, y: number, z: number, w: number, d: number) => {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.22, d + 0.1), snowRoofMat);
+    cap.position.set(x, y, z);
+    scene.add(cap);
+  };
+  addSnowRoof(-25, 7.3, 13.5, 10.5, 7);
+  addSnowRoof(-21, 3.7, -13, 8, 5);
+  addSnowRoof(0, 4.7, -14.5, 12, 6);
+  addSnowRoof(21, 7.1, 13.5, 11.5, 6.5);
+  addSnowRoof(20, 5.5, -13.5, 11, 6);
+
+  // Winter-Night Cool Moonlight + Warm Street Lamps
+  const ambientLight = new THREE.AmbientLight(0x334155, 0.85);
   scene.add(ambientLight);
-  const hemiLight = new THREE.HemisphereLight(0x87ceeb, 0x8d7b68, 1.35);
+  const hemiLight = new THREE.HemisphereLight(0x60a5fa, 0x1e293b, 0.95);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+  const sunLight = new THREE.DirectionalLight(0x93c5fd, 1.45);
   sunLight.position.set(18, 28, 16);
   if (highQuality) {
     sunLight.castShadow = true;
@@ -470,19 +499,34 @@ export function buildFacilityEnvironment(
   }
   scene.add(sunLight);
 
-  // Subtle light rain mist (faint in daytime)
-  const rCount = preset === 'high' ? 600 : preset === 'medium' ? 350 : 180;
+  // Warm Streetlamps illuminating snowy streets
+  const streetLights: Array<[number, number, number, number, number]> = [
+    [0, 4.2, 0.6, 0xfbbf24, 18],
+    [0, 4.2, -10, 0xc4b5fd, 16],
+    [-20, 4.2, -7, 0xf59e0b, 18],
+    [-20, 4.2, 9, 0x34d399, 16],
+    [17, 4.2, -6, 0xe0f2fe, 18],
+    [17, 4.2, 10, 0xfda4af, 16]
+  ];
+  for (const [lx, ly, lz, color, dist] of streetLights) {
+    const pt = new THREE.PointLight(color, 16, dist, 1.4);
+    pt.position.set(lx, ly, lz);
+    scene.add(pt);
+  }
+
+  // Continuous 3D Snowfall Volume (follows playerPos in World3D so snow never disappears)
+  const rCount = preset === 'high' ? 2000 : preset === 'medium' ? 1100 : 450;
   const rPos = new Float32Array(rCount * 3);
   for (let i = 0; i < rCount; i++) {
-    rPos[i * 3] = (Math.random() - 0.5) * 64;
-    rPos[i * 3 + 1] = Math.random() * 14 + 0.5;
-    rPos[i * 3 + 2] = (Math.random() - 0.5) * 38;
+    rPos[i * 3] = (Math.random() - 0.5) * 44;
+    rPos[i * 3 + 1] = Math.random() * 16 + 0.2;
+    rPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
   }
   const rGeo = new THREE.BufferGeometry();
   rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
   const rainPoints = new THREE.Points(
     rGeo,
-    new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.08, transparent: true, opacity: 0.25 })
+    new THREE.PointsMaterial({ color: 0xf8fafc, size: 0.14, transparent: true, opacity: 0.85 })
   );
   scene.add(rainPoints);
 
