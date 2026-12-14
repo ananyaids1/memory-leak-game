@@ -294,19 +294,10 @@ export class World3D {
     crimsonBack.position.set(-3.5, 2.6, -4.5);
     this.introGroup.add(crimsonBack);
 
-    // Realistic Human Detective / Warrior facing camera in stylish 3/4 detective pose
+    // Realistic Human Detective facing camera in a natural 3/4 Idle stance
     this.introWarrior = this.createHumanDetectiveInstance(1.18);
     this.introWarrior.root.position.set(0.35, 0.35, 0);
-    this.introWarrior.root.rotation.y = 0.32;
-    // Stylish crossed/coat-pocket detective arm & slight head tilt
-    const rArm = this.introWarrior.root.getObjectByName('RightArm');
-    const rFore = this.introWarrior.root.getObjectByName('RightForeArm');
-    const lArm = this.introWarrior.root.getObjectByName('LeftArm');
-    const head = this.introWarrior.root.getObjectByName('Head');
-    if (rArm) rArm.rotation.x = -0.35;
-    if (rFore) rFore.rotation.x = -0.85;
-    if (lArm) lArm.rotation.z = 0.14;
-    if (head) head.rotation.y = -0.18;
+    this.introWarrior.root.rotation.y = 0.35;
     this.introGroup.add(this.introWarrior.root);
 
     // Floating golden & crimson embers

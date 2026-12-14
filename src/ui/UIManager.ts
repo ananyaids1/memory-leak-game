@@ -185,14 +185,11 @@ class UIManager {
     let idx = 0;
 
     const scenes = [
-      { id: 'intro_long_1', chapter: 'CHAPTER I // THE CITY', text: 'Every city hides a secret beneath its sunlit streets.' },
-      { id: 'intro_long_2', chapter: 'CHAPTER II // BENGALURU 2042', text: 'In Bengaluru, twenty forty-two... memories are no longer safe.' },
-      { id: 'intro_long_3', chapter: 'CHAPTER III // THE DISCOVERY', text: 'A young journalist named Aanya Rao uncovered a truth powerful enough to bring down an empire.' },
-      { id: 'intro_long_4', chapter: 'CHAPTER IV // THE DISAPPEARANCE', text: 'On a rainy night in Indiranagar, she vanished without a trace.' },
-      { id: 'intro_long_5', chapter: 'CHAPTER V // THE BLACKOUT', text: 'Eleven minutes of surveillance footage... completely erased from existence.' },
-      { id: 'intro_long_6', chapter: 'CHAPTER VI // THE WITNESSES', text: 'Five witnesses claim they saw her. Yet every single story contradicts the next.' },
-      { id: 'intro_long_7', chapter: 'CHAPTER VII // DECEPTION', text: 'Someone is lying. Someone is manufacturing the past.' },
-      { id: 'intro_long_8', chapter: 'CHAPTER VIII // THE FRACTURED MIND', text: 'Step into the shadows, Detective. Reconstruct the last eleven minutes... before the truth disappears forever.' }
+      { id: 'intro_dark_1', chapter: 'SCENE I // THE MYSTERY', text: 'Every city hides a secret.' },
+      { id: 'intro_dark_2', chapter: 'SCENE II // THE DETECTIVE', text: 'Every memory hides a lie.' },
+      { id: 'intro_dark_3', chapter: 'SCENE III // THE WORLD', text: 'Eleven minutes... Eleven minutes were erased.' },
+      { id: 'intro_dark_4', chapter: 'SCENE IV // THE STORY', text: 'But someone remembers.' },
+      { id: 'intro_dark_5', chapter: 'SCENE V // THE FRACTURED MIND', text: 'Are you ready to discover what really happened?' }
     ];
 
     const finish = () => {
@@ -210,13 +207,13 @@ class UIManager {
         finish();
         return;
       }
-      this.worldCallbacks?.onSetIntroScene(idx % 5);
+      this.worldCallbacks?.onSetIntroScene(idx);
       this.root.innerHTML = `
         <div class="sf-intro-wrap ui-interactive">
           <div class="sf-smoke"></div>
           <div style="position: relative; z-index: 2; max-width: 780px; text-align: center;">
             <div class="badge badge-amber" style="margin-bottom: 10px; letter-spacing: 0.22em;">${cur.chapter} (${idx + 1}/${scenes.length})</div>
-            ${idx >= 7 ? `<h1 class="sf-metallic-title">MEMORY LEAK</h1><div style="font-size: 13px; letter-spacing: 0.34em; color: #f59e0b; margin: 4px 0 14px;">THE FRACTURED MIND</div>` : ''}
+            ${idx >= 4 ? `<h1 class="sf-metallic-title">MEMORY LEAK</h1><div style="font-size: 13px; letter-spacing: 0.34em; color: #f59e0b; margin: 4px 0 14px;">THE FRACTURED MIND</div>` : ''}
             <p style="font-size: clamp(19px, 2.6vw, 26px); color: #fef3c7; line-height: 1.5; min-height: 60px; margin: 8px 0 22px; font-weight: 600; text-shadow: 0 2px 14px rgba(0,0,0,0.95);">
               "${this.escape(cur.text)}"
             </p>
